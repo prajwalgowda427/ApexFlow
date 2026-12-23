@@ -18,6 +18,32 @@ services:
       retries: 12
     restart: unless-stopped
 
+  # One-shot initializer: ensures every per-service database exists even when
+  # the PostgreSQL volume was created by an earlier version of the stack.
+  db-init:
+    image: postgres:15-alpine
+    container_name: apexflow-db-init
+    environment:
+      PGPASSWORD: ${POSTGRES_PASSWORD:-apexflow_dev}
+    entrypoint: ["psql"]
+    command:
+      - "-h"
+      - "db"
+      - "-U"
+      - "${POSTGRES_USER:-apexflow}"
+      - "-d"
+      - "postgres"
+      - "-v"
+      - "ON_ERROR_STOP=1"
+      - "-f"
+      - "/db-init/01-init-databases.sql"
+    volumes:
+      - ./db-init:/db-init:ro
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: "no"
+
   redis:
     image: redis:7-alpine
     container_name: apexflow-redis
@@ -87,6 +113,8 @@ services:
     depends_on:
       db:
         condition: service_healthy
+      db-init:
+        condition: service_completed_successfully
     restart: unless-stopped
 
   ticket-service:
@@ -108,6 +136,8 @@ services:
     depends_on:
       db:
         condition: service_healthy
+      db-init:
+        condition: service_completed_successfully
     restart: unless-stopped
 
   project-service:
@@ -129,6 +159,8 @@ services:
     depends_on:
       db:
         condition: service_healthy
+      db-init:
+        condition: service_completed_successfully
     restart: unless-stopped
 
   notification-service:
@@ -147,6 +179,8 @@ services:
     depends_on:
       db:
         condition: service_healthy
+      db-init:
+        condition: service_completed_successfully
     restart: unless-stopped
 
   frontend:

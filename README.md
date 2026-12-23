@@ -40,8 +40,11 @@ docker compose down -v
 ```
 
 Schemas are created automatically on service start (`Base.metadata.create_all`).
-`db-init/01-init-databases.sql` creates the extra per-service databases on the
-first run of the PostgreSQL volume.
+The one-shot `db-init` service runs the idempotent
+`db-init/01-init-databases.sql` on every `docker compose up`, so the
+`apexflow_auth`, `apexflow_ticket`, `apexflow_project` and
+`apexflow_notification` databases are created even when reusing a PostgreSQL
+volume from an older release. Services wait for it to complete before starting.
 
 ## Architecture
 
@@ -77,6 +80,7 @@ first run of the PostgreSQL volume.
 | `project-service` | 8003 | – | `/projects/*`, `/sprints/*`, `/health` |
 | `notification-service` | 8004 | – | `/notifications/*`, `/health` |
 | `db` | 5432 | `${DB_PORT:-5432}` | One PostgreSQL instance, four databases. |
+| `db-init` | – | – | One-shot initializer; creates missing databases idempotently and exits. |
 | `redis` | 6379 | `${REDIS_PORT:-6379}` | AOF persistence enabled. |
 
 All services on the compose network except the gateway and frontend are
