@@ -1,0 +1,378 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ApexFlow — Theme Preview</title>
+  <link rel="stylesheet" href="tokens.css" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
+  <script>
+    (function () {
+      var params = new URLSearchParams(location.search);
+      var mode = params.get('mode') || 'light';
+      document.documentElement.dataset.theme = mode;
+      document.documentElement.classList.toggle('dark', mode === 'dark');
+      document.documentElement.style.colorScheme = mode;
+    })();
+  </script>
+  <style>
+    * { box-sizing: border-box; }
+    html { -webkit-text-size-adjust: 100%; }
+    body {
+      margin: 0;
+      padding: 40px 32px 56px;
+      background: rgb(var(--af-bg-rgb));
+      color: rgb(var(--af-ink-rgb));
+      font-family: var(--af-font-sans);
+      -webkit-font-smoothing: antialiased;
+    }
+    .sheet { max-width: 1240px; margin: 0 auto; }
+    .topbar { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 28px; }
+    .topbar .meta { display: flex; align-items: center; gap: 10px; font-size: 12px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: rgb(var(--af-muted-rgb)); }
+    .pill { display: inline-flex; align-items: center; gap: 8px; padding: 6px 12px; border-radius: 999px; border: 1px solid rgb(var(--af-primary-rgb) / .22); background: rgb(var(--af-primary-rgb) / .10); color: rgb(var(--af-primary-rgb)); font-size: 11px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; }
+    .dot { width: 7px; height: 7px; border-radius: 999px; background: rgb(var(--af-primary-rgb)); display: inline-block; }
+    .only-dark { display: none !important; }
+    [data-theme='dark'] .only-dark { display: inline-flex !important; }
+    [data-theme='dark'] .only-light { display: none !important; }
+
+    .hero {
+      position: relative;
+      overflow: hidden;
+      border-radius: 28px;
+      border: 1px solid rgb(var(--af-border-rgb));
+      background: rgb(var(--af-surface-rgb));
+      box-shadow: var(--af-shadow-lg);
+      padding: 44px 44px 40px;
+      margin-bottom: 24px;
+    }
+    .hero::before {
+      content: '';
+      position: absolute; inset: 0;
+      background-image: linear-gradient(to right, rgb(var(--af-border-rgb) / .55) 1px, transparent 1px), linear-gradient(to bottom, rgb(var(--af-border-rgb) / .55) 1px, transparent 1px);
+      background-size: 44px 44px;
+      -webkit-mask-image: radial-gradient(ellipse 70% 65% at 80% 0%, #000 30%, transparent 100%);
+      mask-image: radial-gradient(ellipse 70% 65% at 80% 0%, #000 30%, transparent 100%);
+      pointer-events: none;
+    }
+    .blob-a, .blob-b { position: absolute; border-radius: 999px; filter: blur(90px); pointer-events: none; }
+    .blob-a { width: 380px; height: 380px; right: -80px; top: -140px; background: rgb(var(--af-grad-from-rgb) / .28); }
+    .blob-b { width: 320px; height: 320px; left: -100px; bottom: -160px; background: rgb(var(--af-grad-to-rgb) / .20); }
+    .hero-inner { position: relative; display: grid; grid-template-columns: 1.25fr .9fr; gap: 40px; align-items: center; }
+    h1 { margin: 18px 0 0; font-size: 50px; line-height: 1.05; font-weight: 800; letter-spacing: -0.035em; color: rgb(var(--af-ink-rgb)); }
+    .grad-text { background: var(--af-grad); -webkit-background-clip: text; background-clip: text; color: transparent; }
+    .lead { margin: 18px 0 0; max-width: 560px; font-size: 16px; line-height: 1.65; color: rgb(var(--af-body-rgb)); }
+    .actions { display: flex; gap: 12px; margin-top: 26px; flex-wrap: wrap; }
+    .btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; padding: 11px 20px; border-radius: 14px; font-size: 14px; font-weight: 600; line-height: 1; border: 1px solid transparent; cursor: default; }
+    .btn-primary { background: rgb(var(--af-primary-rgb)); color: rgb(var(--af-on-primary-rgb)); box-shadow: 0 10px 24px -8px rgb(var(--af-primary-rgb) / .55); }
+    .btn-outline { background: rgb(var(--af-surface-rgb)); color: rgb(var(--af-ink-rgb)); border-color: rgb(var(--af-border-strong-rgb)); }
+    .btn-ghost { background: transparent; color: rgb(var(--af-body-rgb)); }
+    .btn-sm { padding: 8px 14px; font-size: 12px; border-radius: 11px; }
+
+    .hero-card { border-radius: 20px; border: 1px solid rgb(var(--af-border-rgb)); background: rgb(var(--af-bg-rgb) / .72); padding: 16px; box-shadow: var(--af-shadow-md); }
+    .hero-card .head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px; }
+    .hero-card .title { font-size: 13px; font-weight: 700; color: rgb(var(--af-ink-rgb)); }
+    .hero-card .sub { font-size: 11px; color: rgb(var(--af-muted-rgb)); margin-top: 2px; }
+    .mini-cols { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+    .mini-col { border-radius: 14px; border: 1px solid rgb(var(--af-border-rgb)); background: rgb(var(--af-surface-2-rgb) / .6); padding: 8px; }
+    .mini-col-label { display: flex; align-items: center; gap: 6px; font-size: 10px; font-weight: 700; color: rgb(var(--af-body-rgb)); margin: 2px 2px 8px; }
+    .mini-card { border-radius: 11px; border: 1px solid rgb(var(--af-border-rgb)); background: rgb(var(--af-surface-rgb)); padding: 9px; box-shadow: var(--af-shadow-sm); margin-bottom: 8px; }
+    .mini-card:last-child { margin-bottom: 0; }
+    .mini-card .id { font-family: var(--af-font-mono); font-size: 9px; color: rgb(var(--af-muted-rgb)); margin-top: 6px; }
+    .mini-card .name { font-size: 10.5px; font-weight: 600; color: rgb(var(--af-ink-rgb)); line-height: 1.35; margin-top: 5px; }
+
+    .grid-3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 20px; margin-bottom: 20px; }
+    .grid-2 { display: grid; grid-template-columns: 1.1fr .9fr; gap: 20px; margin-bottom: 20px; }
+    .panel { border-radius: 22px; border: 1px solid rgb(var(--af-border-rgb)); background: rgb(var(--af-surface-rgb)); padding: 24px; box-shadow: var(--af-shadow-sm); }
+    .panel h2 { margin: 0 0 4px; font-size: 15px; font-weight: 800; letter-spacing: -0.01em; color: rgb(var(--af-ink-rgb)); }
+    .panel .hint { margin: 0 0 18px; font-size: 12px; color: rgb(var(--af-muted-rgb)); }
+    .label-caps { font-size: 10px; font-weight: 700; letter-spacing: .1em; text-transform: uppercase; color: rgb(var(--af-muted-rgb)); }
+
+    .swatches { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; }
+    .swatch { border-radius: 14px; overflow: hidden; border: 1px solid rgb(var(--af-border-rgb)); background: rgb(var(--af-surface-2-rgb) / .4); }
+    .swatch .chip { height: 54px; }
+    .swatch .info { padding: 8px 10px; }
+    .swatch .name { font-size: 11px; font-weight: 700; color: rgb(var(--af-ink-rgb)); }
+    .swatch .hex { font-family: var(--af-font-mono); font-size: 9.5px; color: rgb(var(--af-muted-rgb)); margin-top: 2px; }
+
+    .type-row { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; padding: 10px 0; border-bottom: 1px dashed rgb(var(--af-border-rgb)); }
+    .type-row:last-child { border-bottom: 0; padding-bottom: 0; }
+    .type-row .sample { color: rgb(var(--af-ink-rgb)); }
+    .type-row .tag { font-family: var(--af-font-mono); font-size: 10px; color: rgb(var(--af-muted-rgb)); white-space: nowrap; }
+
+    .stack { display: flex; flex-direction: column; gap: 12px; }
+    .row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+    .badge { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 999px; font-size: 11px; font-weight: 700; border: 1px solid transparent; }
+    .b-todo { background: rgb(100 116 139 / .12); color: rgb(var(--af-body-rgb)); border-color: rgb(100 116 139 / .2); }
+    .b-prog { background: rgb(59 130 246 / .12); color: rgb(37 99 235); border-color: rgb(59 130 246 / .22); }
+    .b-test { background: rgb(245 158 11 / .13); color: rgb(180 83 9); border-color: rgb(245 158 11 / .25); }
+    .b-done { background: rgb(16 185 129 / .13); color: rgb(4 120 87); border-color: rgb(16 185 129 / .25); }
+    .b-bug  { background: rgb(239 68 68 / .12); color: rgb(185 28 28); border-color: rgb(239 68 68 / .22); }
+    [data-theme='dark'] .b-prog { color: rgb(147 197 253); }
+    [data-theme='dark'] .b-test { color: rgb(252 211 77); }
+    [data-theme='dark'] .b-done { color: rgb(110 231 183); }
+    [data-theme='dark'] .b-bug { color: rgb(252 165 165); }
+    .bdot { width: 6px; height: 6px; border-radius: 999px; display: inline-block; }
+
+    .field { display: flex; flex-direction: column; gap: 6px; }
+    .field label { font-size: 12px; font-weight: 600; color: rgb(var(--af-ink-rgb)); }
+    .input { width: 100%; padding: 10px 14px; border-radius: 13px; border: 1px solid rgb(var(--af-border-strong-rgb)); background: rgb(var(--af-surface-rgb)); color: rgb(var(--af-ink-rgb)); font-family: inherit; font-size: 13px; }
+    .input.focus { border-color: rgb(var(--af-primary-rgb)); box-shadow: 0 0 0 4px rgb(var(--af-primary-rgb) / .15); }
+    .input::placeholder { color: rgb(var(--af-muted-rgb) / .75); }
+
+    .toggle { position: relative; display: inline-flex; width: 44px; height: 24px; border-radius: 999px; background: rgb(var(--af-primary-rgb)); flex-shrink: 0; }
+    .toggle::after { content: ''; position: absolute; top: 2px; left: 22px; width: 20px; height: 20px; border-radius: 999px; background: #fff; box-shadow: 0 1px 3px rgb(0 0 0 / .3); }
+    .toggle.off { background: rgb(var(--af-border-strong-rgb)); }
+    .toggle.off::after { left: 2px; }
+
+    .progress { height: 8px; border-radius: 999px; background: rgb(var(--af-surface-2-rgb)); overflow: hidden; }
+    .progress > span { display: block; height: 100%; border-radius: 999px; background: var(--af-grad); }
+
+    .stat-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; }
+    .stat { border-radius: 16px; border: 1px solid rgb(var(--af-border-rgb)); background: rgb(var(--af-surface-rgb)); padding: 14px; position: relative; overflow: hidden; }
+    .stat::before { content: ''; position: absolute; inset: 0 0 auto 0; height: 3px; background: var(--af-grad); opacity: .75; }
+    .stat .num { font-size: 26px; font-weight: 800; letter-spacing: -0.03em; color: rgb(var(--af-ink-rgb)); margin-top: 10px; }
+    .stat .lbl { font-size: 11px; font-weight: 500; color: rgb(var(--af-muted-rgb)); margin-top: 2px; }
+    .tile { width: 34px; height: 34px; border-radius: 11px; display: inline-flex; align-items: center; justify-content: center; }
+    .t1 { background: rgb(99 102 241 / .13); color: rgb(79 70 229); }
+    .t2 { background: rgb(245 158 11 / .14); color: rgb(180 83 9); }
+    .t3 { background: rgb(6 182 212 / .13); color: rgb(8 145 178); }
+    .t4 { background: rgb(16 185 129 / .13); color: rgb(4 120 87); }
+    [data-theme='dark'] .t1 { color: rgb(165 180 252); }
+    [data-theme='dark'] .t2 { color: rgb(252 211 77); }
+    [data-theme='dark'] .t3 { color: rgb(103 232 249); }
+    [data-theme='dark'] .t4 { color: rgb(110 231 183); }
+
+    .footer-note { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-top: 22px; font-size: 11.5px; color: rgb(var(--af-muted-rgb)); }
+    .footer-note code { font-family: var(--af-font-mono); font-size: 11px; padding: 2px 6px; border-radius: 6px; background: rgb(var(--af-surface-2-rgb)); color: rgb(var(--af-body-rgb)); }
+    .logo-row { display: flex; align-items: center; gap: 22px; flex-wrap: wrap; }
+    .logo-tile { border-radius: 18px; padding: 14px 18px; border: 1px solid rgb(var(--af-border-rgb)); background: rgb(var(--af-surface-2-rgb) / .5); display: inline-flex; align-items: center; gap: 12px; }
+    .logo-tile.dark-tile { background: #0f172a; border-color: #1e293b; }
+    .logo-tile.light-tile { background: #ffffff; border-color: #e2e8f0; }
+    @media (max-width: 900px) {
+      .hero-inner, .grid-3, .grid-2 { grid-template-columns: 1fr; }
+      .stat-grid { grid-template-columns: repeat(2, 1fr); }
+      h1 { font-size: 38px; }
+    }
+  </style>
+</head>
+<body>
+  <div class="sheet">
+    <div class="topbar">
+      <div class="logo-row">
+        <img class="only-light" src="logo/apex-flow-logo-light.svg" alt="ApexFlow" width="238" height="45" />
+        <img class="only-dark" src="logo/apex-flow-logo-dark.svg" alt="ApexFlow" width="238" height="45" />
+      </div>
+      <div class="meta">
+        <span class="pill"><span class="dot"></span> Theme preview</span>
+        <span id="modeBadge">Light mode</span>
+      </div>
+    </div>
+
+    <section class="hero">
+      <div class="blob-a"></div>
+      <div class="blob-b"></div>
+      <div class="hero-inner">
+        <div>
+          <span class="pill"><span class="dot"></span> Design system · v1.0</span>
+          <h1>Plan, track, and ship <span class="grad-text">faster than ever</span></h1>
+          <p class="lead">ApexFlow unifies IT tickets, developer stories, and QA bug tracking in one focused workspace. Indigo-to-cyan gradients, calm neutrals and crisp typography keep every screen clear in both light and dark mode.</p>
+          <div class="actions">
+            <span class="btn btn-primary">Get started →</span>
+            <span class="btn btn-outline">See how it works</span>
+            <span class="btn btn-ghost">Learn more</span>
+          </div>
+        </div>
+        <div class="hero-card">
+          <div class="head">
+            <div>
+              <div class="title">Sprint 14 · Core Platform</div>
+              <div class="sub">6 tickets · 4 days remaining</div>
+            </div>
+            <span class="badge b-done">▲ 34 pts</span>
+          </div>
+          <div class="mini-cols">
+            <div class="mini-col">
+              <div class="mini-col-label"><span class="bdot" style="background:#94a3b8"></span>To Do</div>
+              <div class="mini-card"><span class="badge b-bug" style="padding:2px 6px;font-size:8.5px">BUG</span><div class="name">VPN access for new hires</div><div class="id">IT-442</div></div>
+              <div class="mini-card"><span class="badge b-prog" style="padding:2px 6px;font-size:8.5px">DEV</span><div class="name">OAuth refresh-token rotation</div><div class="id">DEV-189</div></div>
+            </div>
+            <div class="mini-col">
+              <div class="mini-col-label"><span class="bdot" style="background:#3b82f6"></span>In Progress</div>
+              <div class="mini-card"><span class="badge b-bug" style="padding:2px 6px;font-size:8.5px">BUG</span><div class="name">Checkout total wrong on retry</div><div class="id">BUG-301</div></div>
+              <div class="mini-card"><span class="badge b-prog" style="padding:2px 6px;font-size:8.5px">DEV</span><div class="name">Board drag-and-drop polish</div><div class="id">DEV-204</div></div>
+            </div>
+            <div class="mini-col">
+              <div class="mini-col-label"><span class="bdot" style="background:#10b981"></span>Done</div>
+              <div class="mini-card"><span class="badge b-prog" style="padding:2px 6px;font-size:8.5px">DEV</span><div class="name">Redis response caching</div><div class="id">DEV-178</div></div>
+              <div class="mini-card"><span class="badge b-prog" style="padding:2px 6px;font-size:8.5px">DEV</span><div class="name">Sprint velocity report</div><div class="id">DEV-171</div></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <div class="grid-3">
+      <section class="panel">
+        <h2>Brand palette</h2>
+        <p class="hint">RGB tokens adapt automatically between themes.</p>
+        <div class="swatches">
+          <div class="swatch"><div class="chip" style="background:rgb(var(--af-primary-rgb))"></div><div class="info"><div class="name">Primary</div><div class="hex">--af-primary</div></div></div>
+          <div class="swatch"><div class="chip" style="background:rgb(var(--af-accent-rgb))"></div><div class="info"><div class="name">Accent</div><div class="hex">--af-accent</div></div></div>
+          <div class="swatch"><div class="chip" style="background:var(--af-grad)"></div><div class="info"><div class="name">Gradient</div><div class="hex">--af-grad</div></div></div>
+          <div class="swatch"><div class="chip" style="background:rgb(var(--af-ink-rgb))"></div><div class="info"><div class="name">Ink</div><div class="hex">--af-ink</div></div></div>
+          <div class="swatch"><div class="chip" style="background:rgb(var(--af-body-rgb))"></div><div class="info"><div class="name">Body</div><div class="hex">--af-body</div></div></div>
+          <div class="swatch"><div class="chip" style="background:rgb(var(--af-muted-rgb))"></div><div class="info"><div class="name">Muted</div><div class="hex">--af-muted</div></div></div>
+          <div class="swatch"><div class="chip" style="background:rgb(var(--af-success-rgb))"></div><div class="info"><div class="name">Success</div><div class="hex">--af-success</div></div></div>
+          <div class="swatch"><div class="chip" style="background:rgb(var(--af-danger-rgb))"></div><div class="info"><div class="name">Danger</div><div class="hex">--af-danger</div></div></div>
+          <div class="swatch"><div class="chip" style="background:rgb(var(--af-warning-rgb))"></div><div class="info"><div class="name">Warning</div><div class="hex">--af-warning</div></div></div>
+          <div class="swatch"><div class="chip" style="background:rgb(var(--af-info-rgb))"></div><div class="info"><div class="name">Info</div><div class="hex">--af-info</div></div></div>
+          <div class="swatch"><div class="chip" style="background:rgb(var(--af-bg-rgb))"></div><div class="info"><div class="name">Background</div><div class="hex">--af-bg</div></div></div>
+          <div class="swatch"><div class="chip" style="background:rgb(var(--af-surface-2-rgb))"></div><div class="info"><div class="name">Surface 2</div><div class="hex">--af-surface-2</div></div></div>
+        </div>
+      </section>
+
+      <section class="panel">
+        <h2>Typography</h2>
+        <p class="hint">Inter for UI · JetBrains Mono for IDs and code.</p>
+        <div class="type-row"><span class="sample" style="font-size:30px;font-weight:800;letter-spacing:-.03em">Display 30 / 800</span><span class="tag">Inter</span></div>
+        <div class="type-row"><span class="sample" style="font-size:20px;font-weight:700;letter-spacing:-.02em">Heading 20 / 700</span><span class="tag">Inter</span></div>
+        <div class="type-row"><span class="sample" style="font-size:14px;font-weight:500;color:rgb(var(--af-body-rgb))">Body text — calm, readable, 1.6 line height</span><span class="tag">Inter</span></div>
+        <div class="type-row"><span class="sample" style="font-size:12px;color:rgb(var(--af-muted-rgb))">Secondary / helper copy · 12px</span><span class="tag">Inter</span></div>
+        <div class="type-row"><span class="sample" style="font-family:var(--af-font-mono);font-size:13px">DEV-204 · #TICKET-ID</span><span class="tag">JetBrains Mono</span></div>
+        <div class="type-row"><span class="sample" style="font-size:11px;font-weight:700;letter-spacing:.1em;text-transform:uppercase;color:rgb(var(--af-muted-rgb))">Section eyebrow label</span><span class="tag">Inter / 700</span></div>
+      </section>
+
+      <section class="panel">
+        <h2>Shape &amp; elevation</h2>
+        <p class="hint">Soft 14–24px radii with layered, low-contrast shadows.</p>
+        <div class="stack">
+          <div class="row">
+            <span class="btn btn-primary">Primary action</span>
+            <span class="btn btn-outline">Secondary</span>
+            <span class="btn btn-ghost">Ghost</span>
+          </div>
+          <div class="row">
+            <span class="badge b-todo"><span class="bdot" style="background:#94a3b8"></span>To Do</span>
+            <span class="badge b-prog"><span class="bdot" style="background:#3b82f6"></span>In Progress</span>
+            <span class="badge b-test"><span class="bdot" style="background:#f59e0b"></span>Testing</span>
+            <span class="badge b-done"><span class="bdot" style="background:#10b981"></span>Done</span>
+            <span class="badge b-bug"><span class="bdot" style="background:#ef4444"></span>BUG</span>
+          </div>
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
+            <div style="border-radius:14px;border:1px solid rgb(var(--af-border-rgb));background:rgb(var(--af-surface-2-rgb) / .45);padding:12px;box-shadow:var(--af-shadow-sm)"><div class="label-caps">Radius 14</div><div style="font-size:11px;color:rgb(var(--af-muted-rgb));margin-top:4px">Cards &amp; buttons</div></div>
+            <div style="border-radius:22px;border:1px solid rgb(var(--af-border-rgb));background:rgb(var(--af-surface-2-rgb) / .45);padding:12px;box-shadow:var(--af-shadow-md)"><div class="label-caps">Radius 22</div><div style="font-size:11px;color:rgb(var(--af-muted-rgb));margin-top:4px">Panels &amp; modals</div></div>
+          </div>
+          <div class="row" style="gap:14px">
+            <span style="display:inline-flex;align-items:center;gap:8px;font-size:12px;color:rgb(var(--af-body-rgb))"><span class="toggle"></span> Enabled</span>
+            <span style="display:inline-flex;align-items:center;gap:8px;font-size:12px;color:rgb(var(--af-muted-rgb))"><span class="toggle off"></span> Disabled</span>
+          </div>
+        </div>
+      </section>
+    </div>
+
+    <div class="grid-2">
+      <section class="panel">
+        <h2>Forms &amp; progress</h2>
+        <p class="hint">Inputs use a soft 4px focus ring; progress uses the brand gradient.</p>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:14px">
+          <div class="field">
+            <label>Email</label>
+            <input class="input" placeholder="you@company.com" />
+          </div>
+          <div class="field">
+            <label>Focused field</label>
+            <input class="input focus" value="Sprint 14 · Core Platform" />
+          </div>
+        </div>
+        <div style="margin-top:18px" class="stack">
+          <div>
+            <div style="display:flex;justify-content:space-between;font-size:11.5px;margin-bottom:6px;color:rgb(var(--af-body-rgb))"><span style="font-weight:600">Sprint progress</span><span style="font-family:var(--af-font-mono);color:rgb(var(--af-muted-rgb))">72%</span></div>
+            <div class="progress"><span style="width:72%"></span></div>
+          </div>
+          <div>
+            <div style="display:flex;justify-content:space-between;font-size:11.5px;margin-bottom:6px;color:rgb(var(--af-body-rgb))"><span style="font-weight:600">Tickets completed</span><span style="font-family:var(--af-font-mono);color:rgb(var(--af-muted-rgb))">41%</span></div>
+            <div class="progress"><span style="width:41%"></span></div>
+          </div>
+        </div>
+        <div style="margin-top:18px;border-radius:16px;border:1px solid rgb(var(--af-primary-rgb) / .25);background:rgb(var(--af-primary-rgb) / .06);padding:12px 14px;display:flex;gap:10px;align-items:center">
+          <span class="tile t1" style="width:30px;height:30px;border-radius:10px;font-size:13px">⚡</span>
+          <div>
+            <div style="font-size:12px;font-weight:700;color:rgb(var(--af-ink-rgb))">Sprint completes in 2d 4h</div>
+            <div style="font-size:11px;color:rgb(var(--af-muted-rgb))">Velocity up 24% vs. last sprint</div>
+          </div>
+        </div>
+      </section>
+
+      <section class="panel">
+        <h2>Dashboard snapshot</h2>
+        <p class="hint">Stat cards, tiles and status colours from the live application.</p>
+        <div class="stat-grid">
+          <div class="stat"><span class="tile t1">▦</span><div class="num">128</div><div class="lbl">Total Tickets</div></div>
+          <div class="stat"><span class="tile t2">◉</span><div class="num">42</div><div class="lbl">Open Tickets</div></div>
+          <div class="stat"><span class="tile t3">✦</span><div class="num">17</div><div class="lbl">High Priority</div></div>
+          <div class="stat"><span class="tile t4">✓</span><div class="num">24</div><div class="lbl">Bug Tickets</div></div>
+        </div>
+        <div style="margin-top:16px;border-radius:16px;border:1px solid rgb(var(--af-border-rgb));background:rgb(var(--af-surface-2-rgb) / .45);padding:14px">
+          <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:10px">
+            <span style="font-size:12px;font-weight:700;color:rgb(var(--af-ink-rgb))">Recent tickets</span>
+            <span style="font-size:11px;font-weight:600;color:rgb(var(--af-primary-rgb))">View all →</span>
+          </div>
+          <div style="display:flex;align-items:center;gap:10px;padding:8px 0;border-top:1px dashed rgb(var(--af-border-rgb));font-size:12px">
+            <span style="font-family:var(--af-font-mono);font-size:10.5px;color:rgb(var(--af-muted-rgb))">#301</span>
+            <span style="flex:1;font-weight:600;color:rgb(var(--af-ink-rgb))">Checkout total wrong on retry</span>
+            <span class="badge b-bug" style="padding:2px 8px;font-size:10px">BUG</span>
+          </div>
+          <div style="display:flex;align-items:center;gap:10px;padding:8px 0;border-top:1px dashed rgb(var(--af-border-rgb));font-size:12px">
+            <span style="font-family:var(--af-font-mono);font-size:10.5px;color:rgb(var(--af-muted-rgb))">#204</span>
+            <span style="flex:1;font-weight:600;color:rgb(var(--af-ink-rgb))">Board drag-and-drop polish</span>
+            <span class="badge b-prog" style="padding:2px 8px;font-size:10px">DEV</span>
+          </div>
+          <div style="display:flex;align-items:center;gap:10px;padding:8px 0;border-top:1px dashed rgb(var(--af-border-rgb));font-size:12px">
+            <span style="font-family:var(--af-font-mono);font-size:10.5px;color:rgb(var(--af-muted-rgb))">#178</span>
+            <span style="flex:1;font-weight:600;color:rgb(var(--af-ink-rgb))">Redis response caching</span>
+            <span class="badge b-done" style="padding:2px 8px;font-size:10px">DONE</span>
+          </div>
+        </div>
+      </section>
+    </div>
+
+    <section class="panel">
+      <h2>Logo system</h2>
+      <p class="hint">A geometric “A” apex over a flow wave, set on an indigo → cyan gradient tile.</p>
+      <div class="logo-row" style="align-items:stretch">
+        <div class="logo-tile light-tile">
+          <img src="logo/apex-flow-logo-light.svg" alt="ApexFlow light wordmark" width="255" height="48" />
+        </div>
+        <div class="logo-tile dark-tile">
+          <img src="logo/apex-flow-logo-dark.svg" alt="ApexFlow dark wordmark" width="255" height="48" />
+        </div>
+        <div class="logo-tile">
+          <img src="logo/apex-flow-icon.svg" alt="ApexFlow icon" width="52" height="52" />
+          <div>
+            <div style="font-size:12px;font-weight:700;color:rgb(var(--af-ink-rgb))">App icon &amp; favicon</div>
+            <div style="font-size:11px;color:rgb(var(--af-muted-rgb))">64 × 64 · rounded 16px tile</div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <div class="footer-note">
+      <span>ApexFlow design tokens · <code>theme/tokens.css</code> · <code>theme/tailwind.config.js</code></span>
+      <span id="themeVars"></span>
+    </div>
+  </div>
+
+  <script>
+    (function () {
+      var dark = document.documentElement.dataset.theme === 'dark';
+      document.getElementById('modeBadge').textContent = dark ? 'Dark mode' : 'Light mode';
+      var styles = getComputedStyle(document.documentElement);
+      var primary = styles.getPropertyValue('--af-primary-rgb').trim();
+      var bg = styles.getPropertyValue('--af-bg-rgb').trim();
+      document.getElementById('themeVars').textContent = 'primary rgb(' + primary + ') · bg rgb(' + bg + ')';
+    })();
+  </script>
+</body>
+</html>

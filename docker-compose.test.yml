@@ -1,0 +1,58 @@
+services:
+  auth-test:
+    build:
+      context: ./auth-service
+      dockerfile: Dockerfile
+    working_dir: /app
+    command: pytest -v
+    volumes:
+      - ./auth-service/tests:/app/tests
+    environment:
+      DATABASE_URL: sqlite:///./test.db
+
+  ticket-test:
+    build:
+      context: ./ticket-service
+      dockerfile: Dockerfile
+    working_dir: /app
+    command: pytest -v
+    volumes:
+      - ./ticket-service/tests:/app/tests
+    environment:
+      DATABASE_URL: sqlite:///./test.db
+
+  project-test:
+    build:
+      context: ./project-service
+      dockerfile: Dockerfile
+    working_dir: /app
+    command: pytest -v
+    volumes:
+      - ./project-service/tests:/app/tests
+    environment:
+      DATABASE_URL: sqlite:///./test.db
+
+  notification-test:
+    build:
+      context: ./notification-service
+      dockerfile: Dockerfile
+    working_dir: /app
+    command: pytest -v
+    volumes:
+      - ./notification-service/tests:/app/tests
+    environment:
+      DATABASE_URL: sqlite:///./test.db
+
+  frontend-test:
+    build:
+      context: .
+      dockerfile: frontend/Dockerfile
+      target: dev
+    working_dir: /app
+    command: npm run test
+    volumes:
+      - ./frontend:/app
+      - /app/node_modules
+      - ./theme:/theme:ro
+    environment:
+      VITE_API_URL: http://localhost:8000

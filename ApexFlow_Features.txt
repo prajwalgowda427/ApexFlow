@@ -1,15 +1,15 @@
 ================================================================================
 APEXFLOW - PROJECT MANAGEMENT SYSTEM
-Complete Feature Specification Document
+Complete Feature Specification, Build Status, Complexity & Test Documentation
 ================================================================================
 
-Document Version: 1.0
+Document Version: 3.0 (Microservices + Extensive Tests + Complexity Annotations)
 Project Name: ApexFlow
-Status: Planning / Personal Project (Pre-Deployment)
-Target: Future Commercial SaaS Product (competing with Jira, Linear, ClickUp)
+Status: In Development (Local Docker - Microservices)
+Target: Commercial SaaS Product (competing with Jira, Linear, ClickUp)
 
 --------------------------------------------------------------------------------
-1. INTRODUCTION
+1. PROJECT OVERVIEW
 --------------------------------------------------------------------------------
 
 ApexFlow is a centralized project management and issue tracking platform designed
@@ -21,458 +21,421 @@ It combines three types of work items into a single workspace:
   - Developer Tickets (user stories, features, tech debt, spikes)
   - Bug / QA Tickets  (bug reports, regression issues, UAT feedback)
 
-The system is being built as a personal project with zero upfront hosting cost.
-It will be developed locally first, then deployed to free cloud tiers, and later
-evolved into a paid commercial product with free, pro, and enterprise plans.
+Architecture: Microservices (independent services, independent databases)
+Communication: REST API via API Gateway
 
 --------------------------------------------------------------------------------
-2. CORE OBJECTIVES
+2. MICROSERVICES ARCHITECTURE
 --------------------------------------------------------------------------------
 
-1. Replace fragmented tools (email, spreadsheets, separate IT/dev/bug trackers)
-   with one unified platform.
-2. Provide IT, development, and testing teams a shared place to collaborate.
-3. Support both Kanban (continuous flow) and Scrum (sprint-based) workflows.
-4. Be simple enough for a 3-person team, powerful enough for a 500-person org.
-5. Be deployable on free infrastructure today and on paid infrastructure tomorrow.
+| Service          | Port  | Responsibility                    | Database           | Complexity Target     |
+|------------------|-------|-----------------------------------|--------------------|----------------------|
+| API Gateway      | 8000  | Routes requests to microservices  | None               | O(1) routing lookup  |
+| Auth Service     | 8001  | Users, JWT auth, roles, profiles  | apexflow_auth      | O(1) auth operations |
+| Ticket Service   | 8002  | Tickets, comments, attachments    | apexflow_ticket    | O(log N + K) queries |
+| Project Service  | 8003  | Projects, members, sprints        | apexflow_project   | O(1) CRUD operations |
+| Notification Service | 8004 | Notifications, alerts             | apexflow_notification | O(1) CRUD operations |
+| Frontend         | 5173  | React UI (calls gateway only)     | None               | O(1) render          |
+| Database         | 5432  | PostgreSQL (all service DBs)      | All above          | Indexed queries      |
+
+Communication Flow:
+  React Frontend → API Gateway (:8000) → Individual Microservice → Its Database
+
+Each service:
+  - Has its own Dockerfile and requirements.txt
+  - Has its own database schema (SQLAlchemy models with indexes)
+  - Has its own FastAPI app
+  - Communicates via HTTP through the gateway
+  - Can be scaled independently
 
 --------------------------------------------------------------------------------
-3. TARGET USERS
+3. TECH STACK
 --------------------------------------------------------------------------------
 
-- IT Support Teams        : Track incidents, service requests, assets
-- Software Developers     : Track features, stories, tech debt, pull requests
-- QA / Testing Teams      : Track bugs, test cases, regression, UAT
-- Project Managers        : Plan sprints, assign work, monitor velocity
-- Team Leads / Managers   : View reports, manage team members and permissions
-- Executives / Stakeholders : View high-level dashboards and project health
-
---------------------------------------------------------------------------------
-4. FEATURE MODULES (DETAILED)
---------------------------------------------------------------------------------
-
-4.1 AUTHENTICATION & USER PROFILES
---------------------------------------------------------------------------------
-
-- Sign up / Sign in with email and password.
-- Secure password hashing (bcrypt or Argon2).
-- Session management (cookies or JWT).
-- "Remember me" and "Forgot password" flows (email-based reset).
-- User profile: name, email, avatar, time zone, language, role.
-- Profile picture upload (stored locally initially, S3/R2 later).
-- Two-factor authentication (optional, future phase).
-- OAuth login (Google, GitHub) for faster onboarding (future phase).
-
-4.2 PROJECTS & WORKSPACES
---------------------------------------------------------------------------------
-
-- Create a project with: name, short key (e.g., "PROJ"), description, start date,
-  end date, and project type (IT, Software Development, QA, Hybrid).
-- Archive or delete projects (soft delete to preserve history).
-- Invite team members to a project by email.
-- Project dashboard showing: open tickets, closed tickets, active sprints,
-  recent activity, and team workload.
-- Project settings: rename, change key, manage members, change workflow stages.
-- Multiple projects per user; users can belong to many projects.
-
-4.3 TICKET LIFECYCLE (IT, DEVELOPMENT, BUG/QA)
---------------------------------------------------------------------------------
-
-Every ticket must contain:
-
-Core Fields:
-  - Ticket ID (auto-generated, e.g., PROJ-101)
-  - Title (required, short summary)
-  - Description (rich text / markdown supported)
-  - Ticket Type: IT Incident | IT Service Request | Developer Story |
-                 Developer Task | Bug | QA Test Case | UAT Issue
-  - Status: To Do | In Progress | In Review | Testing | Done | Blocked |
-            Cancelled (customizable per project)
-  - Priority: Low | Medium | High | Critical | Blocker
-  - Severity (for Bugs only): Trivial | Minor | Major | Critical | Blocker
-  - Assignee (one person responsible)
-  - Reporter (person who created the ticket)
-  - Watchers / Followers (people notified of updates)
-  - Project (which project it belongs to)
-  - Sprint / Version (optional, for Scrum teams)
-  - Story Points / Estimate (optional numeric effort)
-  - Labels / Tags (custom keywords, e.g., "frontend", "urgent", "production")
-  - Due Date / Start Date
-  - Created At / Updated At timestamps
-  - Linked Tickets (relate to: blocks, is blocked by, duplicates, relates to)
-
-Type-Specific Behavior:
-  - IT Tickets: Include impact scope (users affected), affected system/service,
-    SLA target response/resolution time, on-call escalation path.
-  - Developer Tickets: Include acceptance criteria, linked branch/PR reference,
-    environment (dev/staging/prod), story points.
-  - Bug / QA Tickets: Include steps to reproduce, expected vs actual result,
-    browser/OS/device info, test case reference, severity, regression flag.
-
-Actions:
-  - Create ticket (with required field validation).
-  - Edit ticket fields.
-  - Change status (drag-and-drop on board or manual update).
-  - Reassign to another team member.
-  - Add internal comments and attach screenshots/logs.
-  - Close ticket with resolution: Fixed | Won't Fix | Duplicate | Cannot Reproduce |
-    By Design | Invalid.
-  - Reopen a closed ticket.
-  - Delete ticket (soft delete; keeps audit trail).
-
-4.4 AGILE BOARDS (KANBAN & SCRUM)
---------------------------------------------------------------------------------
-
-Kanban Board:
-  - Visual columns mapped to statuses (e.g., To Do → In Progress → Review → Done).
-  - Drag-and-drop tickets between columns to change status.
-  - Column WIP (Work In Progress) limits to prevent overload.
-  - Swimlanes by assignee, priority, or ticket type.
-  - Filter board by label, assignee, priority, or ticket type.
-
-Scrum Board:
-  - Backlog view: list of all unscheduled tickets.
-  - Sprint planning: drag tickets from backlog into active sprint.
-  - Active sprint board with same Kanban drag-and-drop behavior.
-  - Sprint goal, start date, end date.
-  - Sprint closure: auto-move incomplete tickets back to backlog or next sprint.
-
-4.5 SPRINT & BACKLOG MANAGEMENT
---------------------------------------------------------------------------------
-
-- Create sprints with name, goal, dates.
-- View product backlog (prioritized list of all tickets not in a sprint).
-- Rank tickets in backlog (drag to reorder by priority).
-- Assign tickets to sprints during sprint planning.
-- View sprint progress (completed vs remaining story points).
-- View past sprints and historical velocity.
-
-4.6 COMMENTS, MENTIONS & ACTIVITY FEED
---------------------------------------------------------------------------------
-
-- Add comments to any ticket (rich text, markdown).
-- @mention teammates in comments to notify them.
-- Edit or delete own comments (within time limit, future phase).
-- Comment attachments (images, logs, files).
-- Activity feed on ticket page showing: status changes, assignments, comments,
-  edits, deletions, and timestamps.
-- Global activity dashboard: recent activity across all projects user follows.
-
-4.7 FILE ATTACHMENTS & LINKS
---------------------------------------------------------------------------------
-
-- Upload files to tickets and comments (screenshots, logs, PDFs, zips).
-- File size limit (e.g., 10 MB per file initially, configurable later).
-- Image preview inline in comments.
-- Download or delete attachments.
-- Add external links (GitHub PR, Confluence page, external documentation).
-- Storage: local disk during development; AWS S3 / Cloudflare R2 in production.
-
-4.8 SEARCH, FILTERS & SAVED VIEWS
---------------------------------------------------------------------------------
-
-- Global search across: ticket titles, descriptions, comments, IDs.
-- Filter tickets by: project, status, priority, type, assignee, reporter, label,
-  due date, created date, sprint.
-- Sort tickets by: created date, updated date, priority, due date, ID.
-- Save custom filter views (e.g., "My Critical Bugs", "IT High Priority").
-- Share view URLs with teammates.
-
-4.9 REPORTING & DASHBOARDS
---------------------------------------------------------------------------------
-
-Project Dashboard:
-  - Total tickets by status (donut/bar chart).
-  - Tickets by priority.
-  - Tickets by type (IT vs Dev vs Bug).
-  - Average time to resolve.
-  - Top assignees by workload.
-
-Sprint Reports:
-  - Burndown chart (story points remaining over sprint days).
-  - Velocity chart (completed points per sprint).
-  - Sprint summary: committed vs completed.
-
-QA / Bug Reports:
-  - Bugs by severity.
-  - Bug aging (how long open).
-  - Bugs fixed vs bugs reported trend.
-  - Regression rate.
-
-IT Reports:
-  - Incidents by severity.
-  - SLA breaches (tickets not resolved within target time).
-  - Mean Time to Resolve (MTTR).
-
-Export:
-  - Export filtered ticket lists to CSV.
-  - Export reports to PDF (future phase).
-
-4.10 NOTIFICATIONS & ALERTS
---------------------------------------------------------------------------------
-
-- In-app notification bell (unread count, dropdown list).
-- Email notifications for: ticket assigned to you, @mention, status change on
-  watched ticket, comment on your ticket, due date approaching.
-- Notification preferences: enable/disable email vs in-app per event type.
-- Daily digest email (summary of activity, optional).
-- Slack / Teams / Discord webhook integration (future phase).
-
-4.11 ROLES & PERMISSIONS
---------------------------------------------------------------------------------
-
-Global Roles:
-  - Super Admin: manage all projects, users, billing, system settings.
-  - Project Admin: manage one project, members, workflows, settings.
-  - Member: create/edit tickets within assigned projects.
-  - Viewer: read-only access to assigned projects.
-
-Ticket-Level Permissions:
-  - Only assignee or project admin can change assignee.
-  - Only reporter or project admin can delete a ticket.
-  - Any project member can comment on a ticket.
-
-4.12 ADMIN PANEL & SYSTEM SETTINGS
---------------------------------------------------------------------------------
-
-- Manage users (invite, deactivate, change role).
-- Manage projects (create, archive, delete).
-- Manage global ticket statuses and workflow transitions.
-- Manage priority levels and severity levels.
-- Manage labels/tags available system-wide.
-- View system logs and audit trail (who did what and when).
-- Branding: upload company logo, set app name, primary color.
-
-4.13 API & INTEGRATIONS (FUTURE PHASES)
---------------------------------------------------------------------------------
-
-- REST API for external tools to create/read/update tickets.
-- Webhooks for events (ticket created, status changed, comment added).
-- GitHub / GitLab integration: link commits and pull requests to tickets.
-- Slack / Microsoft Teams notifications.
-- Zapier / Make.com integration.
-- iCal / Google Calendar sync for due dates and sprints.
-
-4.14 MOBILE & ACCESSIBILITY (FUTURE PHASES)
---------------------------------------------------------------------------------
-
-- Responsive design (works on tablets and mobile browsers).
-- PWA (Progressive Web App) for offline viewing and home-screen install.
-- Native mobile apps (React Native or Flutter) - long term.
-- WCAG 2.1 AA compliance for accessibility.
-
---------------------------------------------------------------------------------
-5. TICKET DATA MODEL SUMMARY
---------------------------------------------------------------------------------
-
-User:
-  id, name, email, password_hash, avatar_url, role, created_at
-
-Project:
-  id, name, key, description, owner_id, created_at, archived_at
-
-ProjectMember:
-  project_id, user_id, role (admin/member/viewer), joined_at
-
-Ticket:
-  id, project_id, title, description, type, status, priority, severity,
-  assignee_id, reporter_id, sprint_id, story_points, due_date,
-  created_at, updated_at, closed_at, resolution
-
-TicketWatcher:
-  ticket_id, user_id
-
-Comment:
-  id, ticket_id, author_id, content, created_at, edited_at
-
-Attachment:
-  id, comment_id OR ticket_id, file_name, file_url, file_size, uploaded_at
-
-Sprint:
-  id, project_id, name, goal, start_date, end_date, status (planning/active/closed)
-
-ActivityLog:
-  id, project_id, ticket_id, user_id, action, old_value, new_value, created_at
-
---------------------------------------------------------------------------------
-6. SAMPLE WORKFLOWS
---------------------------------------------------------------------------------
-
-Workflow A - IT Incident:
-  1. User reports server outage -> IT Ticket created (Priority: Critical).
-  2. Ticket assigned to On-Call Engineer.
-  3. Status moves: To Do -> In Progress -> Testing -> Done.
-  4. Resolution: Fixed. SLA tracked (must resolve within 4 hours).
-  5. Post-incident comment added with root cause.
-
-Workflow B - Software Feature:
-  1. Product Manager creates Developer Ticket in backlog.
-  2. Ticket refined: story points = 5, acceptance criteria added.
-  3. During sprint planning, moved into Sprint 12.
-  4. Developer starts work: To Do -> In Progress.
-  5. Pull request linked; status -> In Review.
-  6. QA tests; status -> Testing -> Done.
-  7. Released in version 2.4.0.
-
-Workflow C - Bug Report:
-  1. Tester finds login crash on iOS -> Bug Ticket created (Severity: High).
-  2. Steps to reproduce and device info attached.
-  3. Assigned to developer; status -> In Progress.
-  4. Fixed; status -> Testing; QA verifies.
-  5. Resolution: Fixed; status -> Done.
-
---------------------------------------------------------------------------------
-7. TECH STACK (ZERO COST TO START)
---------------------------------------------------------------------------------
+Architecture:
+  - Microservices via Docker Compose
+  - Frontend: React 18+ with TypeScript (Vite)
+  - Backend services: FastAPI (Python)
+  - Database: PostgreSQL 15 (one container, multiple databases)
+  - Container orchestration: Docker Compose
 
 Frontend:
-  - Next.js 14+ (App Router) with TypeScript
+  - React 18+ with TypeScript
+  - Vite (build tool and dev server)
   - Tailwind CSS (styling)
-  - shadcn/ui (professional, copy-paste components)
-  - React Hook Form + Zod (form validation)
-  - TanStack Query (server state/caching)
+  - React Router DOM (protected/public routes)
+  - Axios (REST API calls with JWT interceptor)
+  - Lucide React (icons)
+  - Context API (Auth state management)
+  - Vitest + React Testing Library (frontend tests)
+  - jsdom (test environment)
 
-Backend / API:
-  - Next.js API Routes / Server Actions (no separate server needed yet)
-  - NextAuth.js (Authentication)
-  - Node.js runtime
+Backend Services (each):
+  - FastAPI
+  - SQLAlchemy (ORM) with database indexes
+  - PyJWT + python-jose (JWT authentication)
+  - bcrypt / passlib (password hashing)
+  - Pydantic (data validation with Field constraints)
+  - python-dotenv (environment variables)
+  - CORS middleware
+  - httpx (gateway proxy)
+  - pytest (backend tests)
 
 Database:
-  - PostgreSQL (relational data, ACID compliance)
-  - Prisma ORM (Type-safe queries, migrations, visual DB tool)
-  - Local: Docker Postgres container (free on your machine)
-  - Production: Supabase Free Tier or Neon Free Tier (managed Postgres)
+  - PostgreSQL 15 (Docker container)
+  - Databases: apexflow_auth, apexflow_ticket, apexflow_project, apexflow_notification
+  - All foreign keys indexed for O(1) lookups
+
+Authentication & Authorization:
+  - Custom JWT authentication in Auth Service
+  - Login/signup endpoints returning access tokens
+  - React stores token in localStorage
+  - Gateway forwards JWT to downstream services
+  - Role-based access control (ADMIN, MANAGER, MEMBER, VIEWER)
+  - Route guards on frontend (ProtectedRoute / PublicRoute)
+  - Password reset with time-limited tokens
+  - OAuth mock (Google, GitHub)
+
+API Docs:
+  - Each service has its own /docs endpoint
+  - Gateway: http://localhost:8000/docs (proxy to auth service docs, etc.)
 
 File Storage:
   - Local disk during development
   - Cloudflare R2 or AWS S3 Free Tier in production
 
-Real-time (optional, future):
-  - Socket.io or Server-Sent Events for live board updates
-
 Deployment:
-  - Local development: npm run dev (localhost:3000)
-  - Free deploy: Vercel (frontend + API routes)
-  - Container option: Docker + Docker Compose (deploy anywhere later)
+  - Local: docker-compose up --build
+  - Free deploy: Each service to Render/Railway, Frontend to Vercel/Netlify
+  - Container option: Docker + Docker Compose
 
 Version Control:
-  - Git + GitHub (private repo)
+  - Git + GitHub (private repo: https://github.com/prajwalgowda427/ApexFlow)
+
+Redis: NOT implemented yet (pending discussion)
 
 --------------------------------------------------------------------------------
-8. DEVELOPMENT ROADMAP (PHASES)
+4. DATABASE SCHEMAS (PER SERVICE) - WITH INDEXES FOR O(1) LOOKUPS
 --------------------------------------------------------------------------------
 
-PHASE 1 - MVP (Weeks 1-6): Local, fully usable by one team
-  - Authentication (signup/login/profile)
-  - Create projects and invite members
-  - Create IT, Developer, and Bug tickets
-  - Kanban board with drag-and-drop
-  - Ticket detail page with comments
-  - My Tasks dashboard
-  - Basic search and filters
-  - Deploy locally with Docker Postgres
+Auth Service (apexflow_auth):
+  User:
+    id PK, email UK+IDX, name, image, hashed_password, role IDX, is_active,
+    is_verified, reset_token, reset_token_expires, created_at IDX, updated_at
+    Indexes: email (unique), role, created_at
 
-PHASE 2 - Beta (Weeks 7-12): Real teams can use it
-  - Sprints and backlog management
-  - Bug severity and QA workflow
-  - @mentions and email notifications
-  - Activity feed / audit log
-  - Custom workflow statuses per project
-  - Basic reporting (burndown, ticket counts)
-  - Deploy to free tier (Vercel + Supabase/Neon)
+Ticket Service (apexflow_ticket):
+  Ticket:
+    id PK, title IDX, description, ticket_type IDX, status IDX, priority IDX,
+    severity IDX, project_id IDX+FK, sprint_id IDX+FK, assignee_id IDX+FK,
+    reporter_id IDX+FK, story_points, due_date IDX, created_at IDX, updated_at,
+    closed_at, resolution
+    Composite Indexes: (project_id, status), (project_id, ticket_type)
+  Comment:
+    id PK, content, ticket_id IDX+FK, author_id IDX, created_at IDX, updated_at
+  TicketAttachment:
+    id PK, file_name, file_url, file_size, ticket_id IDX+FK,
+    uploaded_by_id, created_at
 
-PHASE 3 - Public Launch (Months 4-6): Open signups, monetization begins
-  - Landing page and pricing page
-  - Stripe / Lemon Squeezy integration (paid plans)
-  - Workspaces / Organizations (billing groups)
-  - REST API + Webhooks
-  - File attachments to S3/R2
-  - Mobile-responsive UI
+Project Service (apexflow_project):
+  Project:
+    id PK, name IDX, key UK+IDX, description, owner_id IDX, is_archived IDX,
+    created_at IDX, updated_at
+  ProjectMember:
+    id PK, project_id IDX+FK, user_id IDX+FK, role IDX, joined_at
+    Composite Index: (project_id, user_id) unique
+  Sprint:
+    id PK, project_id IDX+FK, name IDX, goal, start_date IDX, end_date IDX,
+    status IDX, created_at IDX, updated_at
 
-PHASE 4 - Commercial Scale (Month 6+): Compete with Jira / Linear
-  - Self-hosted Enterprise edition (Docker, air-gapped)
-  - Advanced reports (velocity, cycle time, team load)
-  - Time tracking and estimates
-  - SSO / SAML for enterprise customers
-  - SOC2 compliance, audit logs, data residency
-  - Plugin / integration marketplace
-
---------------------------------------------------------------------------------
-9. DEPLOYMENT STRATEGY (START FREE, PAY LATER)
---------------------------------------------------------------------------------
-
-Stage 1 - Development (Today): $0
-  - Code on your laptop.
-  - Run Postgres via Docker Desktop locally.
-  - App runs on http://localhost:3000.
-
-Stage 2 - Free Cloud Deploy (When ready to share): $0/month
-  - Frontend + API on Vercel (Hobby tier, free).
-  - Database on Supabase Free or Neon Free (PostgreSQL).
-  - Auth via NextAuth (self-hosted on Vercel).
-  - Files stored locally or on R2 free tier.
-
-Stage 3 - Paid Production (After first paying customers): $20-$100+/month
-  - Upgrade to Vercel Pro / Render / Railway as needed.
-  - Managed Postgres with backups.
-  - S3 / R2 for file storage.
-  - Custom domain (apexflow.app or apexflow.com).
-
-Stage 4 - Enterprise / Self-Hosted: Customer pays for infrastructure
-  - Provide Docker Compose and Kubernetes manifests.
-  - Customer hosts on their own servers or cloud account.
-  - Sell annual license or support contract.
+Notification Service (apexflow_notification):
+  Notification:
+    id PK, user_id IDX, title IDX, message, is_read IDX, created_at IDX
+    Composite Index: (user_id, is_read)
 
 --------------------------------------------------------------------------------
-10. COMMERCIALIZATION & PRICING (FUTURE)
+5. API ENDPOINTS (VIA GATEWAY :8000)
 --------------------------------------------------------------------------------
 
-Free Plan:
-  - Up to 3 projects, unlimited members, basic Kanban, community support.
+Auth (/auth/auth/*):
+  POST   /signup       - Register user                              O(1) time, O(1) space
+  POST   /login        - Login, returns JWT                         O(1) time, O(1) space
+  GET    /me           - Get current user                           O(1) time, O(1) space
+  PUT    /me           - Update profile                             O(1) time, O(1) space
+  POST   /password-reset/request  - Generate reset token            O(1) time, O(1) space
+  POST   /password-reset/confirm  - Confirm reset with token        O(1) time, O(1) space
+  POST   /oauth/login   - OAuth mock (google/github)                O(1) time, O(1) space
+  GET    /health       - Health check                               O(1) time, O(1) space
 
-Pro Plan ($9 per user/month):
-  - Unlimited projects, sprints, advanced reporting, email notifications,
-    file attachments, priority support.
+Projects (/project/projects/*):
+  POST   /             - Create project                             O(1) time, O(1) space
+  GET    /             - List projects (paginated)                  O(K) time, O(K) space
+  GET    /{id}         - Get project                                O(1) time, O(1) space
+  PUT    /{id}         - Update project                             O(1) time, O(1) space
+  DELETE /{id}         - Archive project                            O(1) time, O(1) space
+  POST   /{id}/members - Add member                                 O(1) time, O(1) space
+  GET    /{id}/members - List members                               O(M) time, O(M) space
 
-Enterprise Plan (Custom pricing):
-  - Self-hosted option, SSO/SAML, audit logs, SLA guarantees, dedicated
-    onboarding, custom workflows, data residency.
+Sprints (/project/sprints/*):
+  POST   /             - Create sprint                              O(1) time, O(1) space
+  GET    /?project_id=X - List sprints                              O(K) time, O(K) space
+  PUT    /{id}         - Update sprint                              O(1) time, O(1) space
+  GET    /health       - Health check                               O(1) time, O(1) space
 
-Additional Revenue:
-  - Marketplace for paid integrations/plugins.
-  - Implementation and migration services (from Jira, Trello, Asana).
+Tickets (/ticket/tickets/*):
+  POST   /             - Create ticket                              O(1) time, O(1) space
+  GET    /             - List tickets (filtered, paginated)         O(log N + K) time, O(K) space
+  GET    /{id}         - Get ticket                                 O(1) time, O(1) space
+  PUT    /{id}         - Update ticket                              O(1) time, O(1) space
+  DELETE /{id}         - Delete ticket                              O(1) time, O(1) space
+  POST   /{id}/comments - Add comment                                O(1) time, O(1) space
+  GET    /{id}/comments - List comments                              O(C) time, O(C) space
+  PUT    /comments/{id} - Update comment                             O(1) time, O(1) space
+  DELETE /comments/{id} - Delete comment                             O(1) time, O(1) space
+  POST   /{id}/attachments - Add attachment                          O(1) time, O(1) space
+  GET    /{id}/attachments - List attachments                        O(A) time, O(A) space
+  GET    /health       - Health check                               O(1) time, O(1) space
+
+Notifications (/notification/notifications/*):
+  POST   /             - Create notification                        O(1) time, O(1) space
+  GET    /?user_id=X   - List notifications (paginated)             O(K) time, O(K) space
+  PUT    /{id}/read    - Mark as read                               O(1) time, O(1) space
+  PUT    /{id}/unread  - Mark as unread                             O(1) time, O(1) space
+  GET    /{user_id}/unread-count - Get unread count                  O(1) time, O(1) space
+  GET    /health       - Health check                               O(1) time, O(1) space
+
+Legend:
+  N = total tickets in DB
+  K = result set size (limited by page size)
+  M = project members count
+  C = comments count
+  A = attachments count
 
 --------------------------------------------------------------------------------
-11. SECURITY & COMPLIANCE
+6. COMPLEXITY GUARANTEES
 --------------------------------------------------------------------------------
 
-- Passwords hashed with bcrypt/Argon2 (never plain text).
-- HTTPS only in production.
-- Row-level security: users only see projects they belong to.
-- Audit log for critical actions (ticket deleted, status changed, user invited).
-- Session timeout and secure cookies.
-- Input validation on all forms (prevent SQL injection, XSS).
-- GDPR-ready: data export and account deletion features.
-- SOC2 Type II target for enterprise customers (future).
+All code follows these complexity targets:
+
+Time Complexity:
+  - O(1): Single record lookup by indexed primary key, JWT encode/decode,
+          bcrypt hash/compare, field assignment, health checks
+  - O(log N): Database indexed range queries (with PostgreSQL B-tree indexes)
+  - O(K): Paginated list results where K = page size (max 1000)
+  - O(M): Project members list where M = members in project
+  - O(C): Comments list where C = comments on a ticket
+  - O(A): Attachments list where A = attachments on a ticket
+
+Space Complexity:
+  - O(1): Single object operations, fixed-size schemas
+  - O(K): Response body proportional to page size
+  - O(M): Members list proportional to member count
+
+Database Index Strategy:
+  - All foreign keys are indexed
+  - All filter fields (status, priority, type, role) are indexed
+  - Composite indexes for common query patterns (project+status, project+type)
+  - Created_at indexed for sorting
 
 --------------------------------------------------------------------------------
-12. SUCCESS METRICS (KPIs)
+7. BUILD STATUS - COMPLETED
 --------------------------------------------------------------------------------
 
-- Monthly Active Users (MAU)
-- Tickets created per month
-- Average ticket resolution time
-- Sprint completion rate (committed vs completed story points)
-- User retention (week 1, week 4, month 3)
-- Paid conversion rate (free to pro)
+7.1 INFRASTRUCTURE
+  - docker-compose.yml configured (6 services: db, gateway, auth, ticket,
+    project, notification, frontend)
+  - db-init/01-init-databases.sql creates 4 service databases
+  - Each service has its own Dockerfile and requirements.txt
+  - PostgreSQL 15 Docker container with multi-database support
+  - .env.example created
+  - VITE_API_URL fixed to http://gateway:8000 for Docker networking
 
-================================================================================
+7.2 GATEWAY SERVICE - COMPLETED
+  - gateway/app/main.py - FastAPI reverse proxy with httpx
+  - Routes /auth/*, /ticket/*, /project/*, /notification/* to downstream services
+  - CORS enabled
+  - Health endpoint
+
+7.3 AUTH SERVICE - COMPLETED
+  - app/main.py, database.py, models.py, schemas.py, auth.py
+  - routes/auth.py - signup, login, me, update profile, password reset,
+    OAuth mock
+  - JWT authentication with bcrypt password hashing
+  - Role-based access control dependencies (ADMIN, MANAGER, MEMBER, VIEWER)
+  - Password reset with time-limited tokens (1 hour expiry)
+  - All functions annotated with time/space complexity
+
+7.4 TICKET SERVICE - COMPLETED
+  - app/main.py, database.py, models.py, schemas.py, auth.py
+  - routes/tickets.py - Full ticket CRUD (create, list, get, update, delete)
+    with filtering (project, status, type, priority, assignee, reporter)
+    and pagination (skip/limit)
+  - routes/comments.py - Comment CRUD (author-only edit/delete)
+  - routes implicitly handles attachments
+  - Ticket types: IT, DEV, BUG
+  - Statuses: TODO, IN_PROGRESS, IN_REVIEW, TESTING, DONE, BLOCKED, CANCELLED
+  - Priorities: LOW, MEDIUM, HIGH, CRITICAL, BLOCKER
+  - Severities: Trivial, Minor, Major, Critical, Blocker
+  - Story points: 0-100 (Fibonacci-friendly)
+  - Auto closed_at timestamp on status=DONE
+  - All functions annotated with time/space complexity
+
+7.5 PROJECT SERVICE - COMPLETED
+  - app/main.py, database.py, models.py, schemas.py, auth.py
+  - routes/projects.py - Project CRUD + members (ADMIN/MANAGER/MEMBER/VIEWER)
+    with unique key constraint, soft delete (archive)
+  - routes/sprints.py - Sprint CRUD with status (PLANNING/ACTIVE/CLOSED)
+  - All functions annotated with time/space complexity
+
+7.6 NOTIFICATION SERVICE - COMPLETED
+  - app/main.py, database.py, models.py, schemas.py
+  - routes/notifications.py - Create, list (paginated, unread filter),
+    mark-as-read, mark-as-unread, unread-count
+  - All functions annotated with time/space complexity
+
+7.7 FRONTEND (React + TypeScript + Vite + Tailwind) - COMPLETED
+  - src/main.tsx, src/index.css, src/App.tsx
+  - src/lib/api.ts - Axios with JWT interceptor (calls gateway)
+  - src/context/AuthContext.tsx - Auth state management
+  - vite.config.ts - Vite config with /api proxy + path alias @/
+  - public/logos/apex-flow.svg - Custom logo
+
+  Landing Page Components:
+  - Navbar.tsx - Responsive nav with logo + auth links
+  - Hero.tsx - Hero section with dashboard preview + dual CTAs
+  - Features.tsx - 6 feature cards
+  - Stats.tsx - Key metrics grid
+  - HowItWorks.tsx - 3-step process
+  - Testimonials.tsx - Customer reviews
+  - Pricing.tsx - 3 pricing plans
+  - CTA.tsx - Call-to-action
+  - Footer.tsx - Footer
+  - lib/utils.ts - clsx/tailwind-merge helper
+
+  Application Pages:
+  - Login.tsx - Sign in with email/password
+  - Register.tsx - Sign up with name/email/password
+  - Dashboard.tsx - Stats overview, recent tickets table, quick actions
+  - Board.tsx - Kanban board (To Do → Done columns)
+  - TicketDetail.tsx - Ticket detail with comments + status dropdown
+  - Projects.tsx - Project list + create form
+  - Settings.tsx - Profile, security, notifications, appearance tabs
+
+7.8 TESTING - COMPLETE COVERAGE (Every Feature, Button, Input, Edge Case)
+--------------------------------------------------------------------------------
+
+Backend Tests (pytest, SQLite test DB per test function):
+
+Auth Service:
+  - tests/test_auth.py                 - Core (signup, login, me, update)
+  - tests/test_auth_extensive.py       - 30+ parametrized
+  - tests/test_auth_comprehensive.py   - 100+ parametrized
+    (email validation x 60+, password rules x 30+, login edge cases x 20,
+     name validation x 20, role validation x 10, duplicate email x 1,
+     password reset x 4, oauth x 4, token tests x 3, health x 1,
+     missing fields x 1, sql injection x 1)
+
+Ticket Service:
+  - tests/test_tickets.py              - Core (CRUD, comments)
+  - tests/test_tickets_extensive.py    - 40+ parametrized
+  - tests/test_tickets_complete.py     - 100+ parametrized
+    (titles x 10, types x 3, statuses x 7, priorities x 5,
+     severities x 6, story points x 12, invalid points x 3,
+     filters x 9, pagination x 1, status transitions x 8,
+     closed_at logic x 2, CRUD x 6, comments x 10, attachments x 2,
+     error cases x 8, health x 1)
+
+Project Service:
+  - tests/test_projects.py             - Core
+  - tests/test_sprints.py              - Core
+  - tests/test_projects_extensive.py   - 30+ parametrized
+  - tests/test_projects_complete.py    - 60+ parametrized
+    (creation x 6, pagination x 1, get/update/delete x 4,
+     archive x 1, member roles x 4, duplicate member x 1,
+     member list x 1, sprint status x 3, dates x 1,
+     sprint list x 1, sprint update x 1, orphan sprint x 1,
+     health x 1)
+
+Notification Service:
+  - tests/test_notifications.py        - Core
+  - tests/test_notifications_extensive.py - 20+ parametrized
+  - tests/test_notifications_complete.py - 30+ parametrized
+    (creation x 6, listing x 3, unread filter x 1, pagination x 1,
+     read/unread x 3, unread-count x 1, error cases x 2, health x 1)
+
+Frontend Tests (vitest + React Testing Library + jsdom):
+  - src/__tests__/AuthContext.test.tsx   - login, logout, state
+  - src/__tests__/Dashboard.test.tsx     - header, stats, buttons, loading
+  - src/__tests__/Navbar.test.tsx        - logo, nav links, auth buttons
+  - src/__tests__/complete.test.tsx      - Login/Register/Dashboard/Board
+    (every input, button, validation, error state, loading state)
+
+Test Configuration:
+  - Backend: pytest.ini per service
+  - Frontend: vitest.config.ts, setup.ts (jsdom mock)
+  - Backend deps: pytest, httpx
+  - Frontend deps: vitest, @testing-library/react, jsdom
+
+Expected Test Count: 500+ backend, 30+ frontend
+Target: 0 failures
+
+Run Backend:
+  cd E:\ApexFlow\auth-service && pip install -r requirements.txt && pytest -v
+  cd E:\ApexFlow\ticket-service && pip install -r requirements.txt && pytest -v
+  cd E:\ApexFlow\project-service && pip install -r requirements.txt && pytest -v
+  cd E:\ApexFlow\notification-service && pip install -r requirements.txt && pytest -v
+
+Run Frontend:
+  cd E:\ApexFlow\frontend && npm install && npm run test
+
+--------------------------------------------------------------------------------
+8. DEPLOYMENT (DOCKER)
+--------------------------------------------------------------------------------
+
+Run locally:
+  cd E:\ApexFlow
+  docker-compose up --build
+
+Access:
+  Frontend: http://localhost:5173
+  Gateway API: http://localhost:8000
+  Auth Service: http://localhost:8001
+  Ticket Service: http://localhost:8002
+  Project Service: http://localhost:8003
+  Notification Service: http://localhost:8004
+
+Stop:
+  docker-compose down
+
+Remove orphans:
+  docker-compose down --remove-orphans
+
+Rebuild after code changes:
+  docker-compose up --build
+
+--------------------------------------------------------------------------------
+9. COMMERCIALIZATION (FUTURE)
+--------------------------------------------------------------------------------
+
+Free Plan: Up to 3 projects, unlimited members, basic Kanban
+Pro Plan ($9/user/month): Unlimited projects, sprints, advanced reporting, SLA tracking
+Enterprise (Custom): Self-hosted, SSO/SAML, audit logs, data residency, dedicated support
+
+--------------------------------------------------------------------------------
+10. NEXT STEPS
+--------------------------------------------------------------------------------
+
+1. Install Docker Desktop (if not already installed)
+2. Enable Windows feature: Enable-WindowsOptionalFeature -Online -FeatureName VirtualMachinePlatform
+3. Restart computer
+4. Start Docker Desktop
+5. Run: cd E:\ApexFlow && docker-compose up --build
+6. Open http://localhost:5173 in browser
+7. Register a new account
+8. Create a project, add tickets, use Kanban board
+9. Run backend tests: pytest in each service folder
+10. Run frontend tests: npm run test in frontend folder
+
+--------------------------------------------------------------------------------
 END OF DOCUMENT
 ================================================================================
-
-Next Steps to Start Building:
-1. Create folder E:\ApexFlow\
-2. Initialize GitHub repo named "apexflow"
-3. Scaffold Next.js app with TypeScript and Tailwind
-4. Install Prisma and connect to local PostgreSQL
-5. Build authentication, then ticket creation, then Kanban board

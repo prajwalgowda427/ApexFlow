@@ -1,0 +1,154 @@
+@import '../../theme/tokens.css';
+
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  html {
+    scroll-behavior: smooth;
+  }
+  body {
+    @apply bg-af-bg text-af-ink font-sans antialiased;
+    font-family: 'Inter', sans-serif;
+  }
+  h1, h2, h3, h4, h5, h6 {
+    @apply font-bold text-af-ink tracking-tight;
+  }
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: rgb(var(--af-border-strong-rgb)) transparent;
+  }
+  *::-webkit-scrollbar {
+    width: 10px;
+    height: 10px;
+  }
+  *::-webkit-scrollbar-thumb {
+    background: rgb(var(--af-border-strong-rgb) / 0.9);
+    border-radius: 9999px;
+    border: 3px solid transparent;
+    background-clip: content-box;
+  }
+}
+
+@layer components {
+  .btn-primary {
+    @apply inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-af-primary text-af-on-primary text-sm font-semibold shadow-lg shadow-af-primary/25 transition-all duration-200 hover:bg-af-primary-strong hover:shadow-af-primary/35 hover:-translate-y-0.5 active:translate-y-0 active:scale-[0.98] disabled:opacity-60 disabled:pointer-events-none;
+  }
+  .btn-outline {
+    @apply inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl border border-af-border-strong bg-af-surface text-af-ink text-sm font-semibold transition-all duration-200 hover:bg-af-surface-2 hover:-translate-y-0.5 active:translate-y-0 active:scale-[0.98] disabled:opacity-60 disabled:pointer-events-none;
+  }
+  .btn-ghost {
+    @apply inline-flex items-center justify-center gap-2 px-3 py-2 rounded-lg text-sm font-medium text-af-body transition-colors hover:bg-af-surface-2 hover:text-af-ink;
+  }
+  .card {
+    @apply rounded-2xl border border-af-border bg-af-surface shadow-af-sm;
+  }
+  .feature-card {
+    @apply p-6 rounded-2xl border border-af-border bg-af-surface shadow-af-sm transition-all duration-300 hover:border-af-primary/40 hover:shadow-af-md hover:-translate-y-1;
+  }
+  .section-title {
+    @apply text-3xl md:text-5xl font-extrabold text-af-ink mb-5 tracking-tight;
+  }
+  .section-subtitle {
+    @apply text-base md:text-lg text-af-body mb-10 max-w-2xl mx-auto leading-relaxed;
+  }
+  .input {
+    @apply w-full px-4 py-2.5 rounded-xl border border-af-border-strong bg-af-surface text-af-ink placeholder:text-af-muted/70 outline-none transition-all focus:border-af-primary focus:ring-4 focus:ring-af-primary/15;
+  }
+  .label {
+    @apply block text-sm font-medium text-af-ink;
+  }
+  .eyebrow {
+    @apply inline-flex items-center gap-2 px-3 py-1 rounded-full border border-af-primary/20 bg-af-primary/10 text-af-primary text-xs font-semibold uppercase tracking-wider;
+  }
+  .text-gradient {
+    @apply bg-af-grad bg-clip-text text-transparent;
+  }
+  .icon-tile {
+    @apply w-11 h-11 rounded-xl flex items-center justify-center shrink-0;
+  }
+
+  /* Accessible pill toggle used in Settings */
+  .toggle-checkbox {
+    @apply relative appearance-none w-11 h-6 rounded-full bg-af-border-strong cursor-pointer transition-colors duration-200 outline-none focus-visible:ring-4 focus-visible:ring-af-primary/20;
+  }
+  .toggle-checkbox:checked {
+    @apply bg-af-primary;
+  }
+  .toggle-block {
+    @apply pointer-events-none absolute top-0.5 left-0.5 w-5 h-5 rounded-full bg-white shadow transition-transform duration-200;
+  }
+  .toggle-checkbox:checked + .toggle-block {
+    transform: translateX(20px);
+  }
+}
+
+@layer utilities {
+  .text-balance {
+    text-wrap: balance;
+  }
+  .delay-0 { animation-delay: 0ms; }
+  .delay-100 { animation-delay: 100ms; }
+  .delay-200 { animation-delay: 200ms; }
+  .delay-300 { animation-delay: 300ms; }
+  .delay-400 { animation-delay: 400ms; }
+  .delay-500 { animation-delay: 500ms; }
+  .animate-fade-in {
+    animation: fadeIn 0.7s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  }
+  .animate-slide-up {
+    animation: slideUp 0.7s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  }
+  .animate-blob {
+    animation: blob 9s ease-in-out infinite;
+  }
+  .animate-float {
+    animation: float 6s ease-in-out infinite;
+  }
+  .hide-scrollbar::-webkit-scrollbar {
+    display: none;
+  }
+  .hide-scrollbar {
+    scrollbar-width: none;
+  }
+  .bg-grid {
+    background-image:
+      linear-gradient(to right, rgb(var(--af-border-rgb) / 0.55) 1px, transparent 1px),
+      linear-gradient(to bottom, rgb(var(--af-border-rgb) / 0.55) 1px, transparent 1px);
+    background-size: 48px 48px;
+    mask-image: radial-gradient(ellipse 80% 60% at 50% 0%, #000 40%, transparent 100%);
+    -webkit-mask-image: radial-gradient(ellipse 80% 60% at 50% 0%, #000 40%, transparent 100%);
+  }
+}
+
+@keyframes fadeIn {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes slideUp {
+  from { opacity: 0; transform: translateY(24px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+@keyframes blob {
+  0% { transform: translate(0px, 0px) scale(1); }
+  33% { transform: translate(30px, -50px) scale(1.1); }
+  66% { transform: translate(-20px, 20px) scale(0.9); }
+  100% { transform: translate(0px, 0px) scale(1); }
+}
+
+@keyframes float {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-10px); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
