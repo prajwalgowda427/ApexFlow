@@ -34,7 +34,7 @@ The Word files have populated tables of contents and page fields (`Page X of Y`)
 
 ## Repository status
 
-These files are under `docs/` on branch `feature/updates` and are not committed or pushed until requested.
+These files are committed in `docs/` on `main` (commit `b6f3ca7`, also reachable from `feature/updates`). Future edits to the document set follow the maintenance rule below and are committed only when requested.
 
 ## Maintenance rule
 
