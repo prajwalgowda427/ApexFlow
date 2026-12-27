@@ -264,6 +264,21 @@ Test status:
   Treat the running stack and the route implementations as the source of truth,
   and update individual test assertions when touching those services.
 
+## Documentation
+
+The controlled document set lives in [`docs/`](docs/README.md) as editable Word
+files with matching PDF copies:
+
+| Document | Word | PDF |
+| --- | --- | --- |
+| Software Requirements Specification (AF-SRS-001) | [ApexFlow_Software_Requirements_Specification.docx](docs/ApexFlow_Software_Requirements_Specification.docx) | [PDF](docs/pdf/ApexFlow_Software_Requirements_Specification.pdf) |
+| System Architecture Document (AF-ARCH-001) | [ApexFlow_System_Architecture.docx](docs/ApexFlow_System_Architecture.docx) | [PDF](docs/pdf/ApexFlow_System_Architecture.pdf) |
+| Test & Deployment Guide (AF-TDG-001) | [ApexFlow_Test_and_Deployment_Guide.docx](docs/ApexFlow_Test_and_Deployment_Guide.docx) | [PDF](docs/pdf/ApexFlow_Test_and_Deployment_Guide.pdf) |
+
+The documents describe and verify the v1.0 baseline at commit `be5e2d6`; the
+Test & Deployment Guide records what was actually executed and marks remaining
+gaps (backend pytest suites, production nginx smoke, hardening) explicitly.
+
 ## Project structure
 
 ```
