@@ -127,10 +127,13 @@ class TestFilters:
         ("priority", "LOW"), ("priority", "HIGH"), ("priority", "CRITICAL"),
     ])
     def test_filter(self, client, field, value):
-        client.post("/tickets/", json={"title": f"F {value}", "ticket_type": "DEV", "status": "TODO", "priority": "MEDIUM", "project_id": 1})
+        payload = {"title": f"F {value}", "ticket_type": "DEV", "status": "TODO", "priority": "MEDIUM", "project_id": 1}
+        payload[field] = value
+        created = client.post("/tickets/", json=payload)
+        assert created.status_code == 200, created.text
         r = client.get(f"/tickets/?{field}={value}")
         assert r.status_code == 200
-        assert len(r.json()) >= 1
+        assert [t["id"] for t in r.json()] == [created.json()["id"]]
 
     def test_pagination(self, client):
         for i in range(25):

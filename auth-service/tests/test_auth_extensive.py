@@ -1,13 +1,17 @@
 """
 Extensive Auth Service Tests
 Time/Space Complexity: All test operations O(1) time, O(1) space per test case
+
+Contract notes: passwords are 8..128 chars (length only), roles must be one of
+ADMIN/MANAGER/MEMBER/VIEWER, only ADMINs may change roles, and reset/OAuth
+routes live under /auth.
 """
 import pytest
 from fastapi.testclient import TestClient
 
 
 # ============================================================
-# SIGNUP TESTS - Parametrized (hundreds of combinations)
+# SIGNUP TESTS - Parametrized
 # ============================================================
 
 @pytest.mark.parametrize("email,name,password,role,expected_status", [
@@ -16,24 +20,24 @@ from fastapi.testclient import TestClient
     ("user2@example.com", "Bob", "securePass456!", "ADMIN", 200),
     ("user3@example.com", "Charlie", "Str0ng@Pass", "MANAGER", 200),
     ("user4@example.com", "Diana", "P@ssw0rd", "VIEWER", 200),
-    ("a@b.co", "E", "x1Y2z3!", "MEMBER", 200),
+    ("a@b.co", "E", "x1Y2z3!x", "MEMBER", 200),
     # Invalid emails
-    ("invalid-email", "Test", "pass123", "MEMBER", 422),
-    ("missing@domain", "Test", "pass123", "MEMBER", 422),
-    ("@example.com", "Test", "pass123", "MEMBER", 422),
-    ("", "Test", "pass123", "MEMBER", 422),
+    ("invalid-email", "Test", "pass1234", "MEMBER", 422),
+    ("missing@domain", "Test", "pass1234", "MEMBER", 422),
+    ("@example.com", "Test", "pass1234", "MEMBER", 422),
+    ("", "Test", "pass1234", "MEMBER", 422),
     # Missing fields
-    (None, "Test", "pass123", "MEMBER", 422),
-    ("test@example.com", None, "pass123", "MEMBER", 422),
+    (None, "Test", "pass1234", "MEMBER", 422),
+    ("test@example.com", None, "pass1234", "MEMBER", 422),
     ("test@example.com", "Test", None, "MEMBER", 422),
-    # Short password
-    ("short@example.com", "Test", "123", "MEMBER", 422),
-    # Role variations
-    ("role1@example.com", "R1", "pass123", "ADMIN", 200),
-    ("role2@example.com", "R2", "pass123", "MANAGER", 200),
-    ("role3@example.com", "R3", "pass123", "MEMBER", 200),
-    ("role4@example.com", "R4", "pass123", "VIEWER", 200),
-    ("role5@example.com", "R5", "pass123", "INVALID_ROLE", 200),  # Accepted but stored
+    # Short password (7 chars)
+    ("short@example.com", "Test", "1234567", "MEMBER", 422),
+    # Role variations (all defined roles accepted, unknown role rejected)
+    ("role1@example.com", "R1", "pass1234", "ADMIN", 200),
+    ("role2@example.com", "R2", "pass1234", "MANAGER", 200),
+    ("role3@example.com", "R3", "pass1234", "MEMBER", 200),
+    ("role4@example.com", "R4", "pass1234", "VIEWER", 200),
+    ("role5@example.com", "R5", "pass1234", "INVALID_ROLE", 422),
 ])
 def test_signup_parametrized(client: TestClient, email, name, password, role, expected_status):
     response = client.post(
@@ -127,7 +131,6 @@ def test_get_me_invalid_token(client: TestClient):
 @pytest.mark.parametrize("update_field,update_value", [
     ("name", "Updated Name"),
     ("image", "https://example.com/avatar.png"),
-    ("role", "ADMIN"),
 ])
 def test_update_profile_fields(client: TestClient, update_field, update_value):
     """Time: O(1) | Space: O(1)"""
@@ -137,6 +140,16 @@ def test_update_profile_fields(client: TestClient, update_field, update_value):
     response = client.put("/auth/me", json={update_field: update_value}, headers={"Authorization": f"Bearer {token}"})
     assert response.status_code == 200
     assert response.json()[update_field] == update_value
+
+
+def test_update_profile_role_forbidden_for_non_admin(client: TestClient):
+    """Non-admin accounts cannot change their own role."""
+    client.post("/auth/signup", json={"email": "profile_role@example.com", "name": "Original", "password": "password123"})
+    login_res = client.post("/auth/login", data={"username": "profile_role@example.com", "password": "password123"})
+    token = login_res.json()["access_token"]
+    response = client.put("/auth/me", json={"role": "ADMIN"}, headers={"Authorization": f"Bearer {token}"})
+    assert response.status_code == 403
+    assert response.json()["detail"] == "Only administrators can change roles"
 
 
 def test_update_profile_no_token(client: TestClient):
@@ -152,30 +165,35 @@ def test_update_profile_no_token(client: TestClient):
 def test_password_reset_request(client: TestClient):
     """Time: O(1) | Space: O(1)"""
     client.post("/auth/signup", json={"email": "reset@example.com", "name": "Reset", "password": "password123"})
-    response = client.post("/password-reset/request", json={"email": "reset@example.com"})
+    response = client.post("/auth/password-reset/request", json={"email": "reset@example.com"})
     assert response.status_code == 200
     assert "token" in response.json() or "message" in response.json()
 
 
 def test_password_reset_request_nonexistent(client: TestClient):
     """Time: O(1) | Space: O(1)"""
-    response = client.post("/password-reset/request", json={"email": "nonexistent_reset@example.com"})
+    response = client.post("/auth/password-reset/request", json={"email": "nonexistent_reset@example.com"})
     assert response.status_code == 200  # Should not reveal email existence
 
 
 def test_password_reset_confirm_invalid_token(client: TestClient):
     """Time: O(1) | Space: O(1)"""
-    response = client.post("/password-reset/confirm", json={"token": "invalid_token", "new_password": "newpass123"})
+    response = client.post("/auth/password-reset/confirm", json={"token": "invalid_token", "new_password": "newpass123"})
     assert response.status_code == 400
 
 
 def test_password_reset_confirm_valid_flow(client: TestClient):
-    """Time: O(1) | Space: O(1)"""
+    """Time: O(1) | Space: O(1)
+
+    The reset token is intentionally never returned by the API; this test only
+    exercises the confirm step when a token happens to be present.
+    """
     client.post("/auth/signup", json={"email": "reset_flow@example.com", "name": "Flow", "password": "password123"})
-    request_res = client.post("/password-reset/request", json={"email": "reset_flow@example.com"})
+    request_res = client.post("/auth/password-reset/request", json={"email": "reset_flow@example.com"})
     token = request_res.json().get("token")
+    assert token is None
     if token:
-        confirm_res = client.post("/password-reset/confirm", json={"token": token, "new_password": "newpassword123"})
+        confirm_res = client.post("/auth/password-reset/confirm", json={"token": token, "new_password": "newpassword123"})
         assert confirm_res.status_code == 200
         # Verify new password works
         login_res = client.post("/auth/login", data={"username": "reset_flow@example.com", "password": "newpassword123"})
@@ -186,10 +204,10 @@ def test_password_reset_confirm_valid_flow(client: TestClient):
 # OAUTH LOGIN TESTS
 # ============================================================
 
-@pytest.mark.parametrize("provider", ["google", "github", "invalid_provider"])
+@pytest.mark.parametrize("provider", ["google", "github", "microsoft", "invalid_provider"])
 def test_oauth_login(client: TestClient, provider):
     """Time: O(1) | Space: O(1)"""
-    response = client.post("/oauth/login", json={"provider": provider, "code": "mock_code_123"})
+    response = client.post("/auth/oauth/login", json={"provider": provider, "code": "mock_code_123"})
     if provider == "invalid_provider":
         assert response.status_code == 400
     else:

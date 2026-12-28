@@ -80,4 +80,7 @@ def test_list_project_members(client: TestClient):
     client.post("/projects/1/members", json={"user_id": 3, "role": "VIEWER"})
     response = client.get("/projects/1/members")
     assert response.status_code == 200
-    assert len(response.json()) == 2
+    members = response.json()
+    # The creator is automatically added as ADMIN by create_project.
+    assert len(members) == 3
+    assert {(m["user_id"], m["role"]) for m in members} == {(1, "ADMIN"), (2, "MEMBER"), (3, "VIEWER")}

@@ -196,13 +196,13 @@ def test_reopen_clears_closed_at(client: TestClient):
     ("priority", "LOW"), ("priority", "HIGH"), ("priority", "CRITICAL"),
 ])
 def test_list_filters(client: TestClient, field, value):
-    client.post(
-        "/tickets/",
-        json={"title": f"Filter {value}", "ticket_type": "DEV", "status": "TODO", "priority": "MEDIUM", "project_id": 1},
-    )
+    payload = {"title": f"Filter {value}", "ticket_type": "DEV", "status": "TODO", "priority": "MEDIUM", "project_id": 1}
+    payload[field] = value
+    created = client.post("/tickets/", json=payload)
+    assert created.status_code == 200, created.text
     response = client.get(f"/tickets/?{field}={value}")
     assert response.status_code == 200
-    assert len(response.json()) >= 1
+    assert [t["id"] for t in response.json()] == [created.json()["id"]]
 
 
 # Pagination

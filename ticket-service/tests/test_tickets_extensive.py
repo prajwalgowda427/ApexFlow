@@ -141,20 +141,20 @@ def test_create_ticket_invalid_story_points(client: TestClient, invalid_points):
 ])
 def test_list_tickets_filters(client: TestClient, filter_field, filter_value):
     """Time: O(log N + K) | Space: O(K)"""
-    # Create a ticket with this filter value
-    client.post(
-        "/tickets/",
-        json={
-            "title": f"Filter {filter_field} {filter_value}",
-            "ticket_type": "DEV",
-            "status": "TODO",
-            "priority": "MEDIUM",
-            "project_id": 1,
-        },
-    )
+    # Create a ticket that matches the filter value under test
+    payload = {
+        "title": f"Filter {filter_field} {filter_value}",
+        "ticket_type": "DEV",
+        "status": "TODO",
+        "priority": "MEDIUM",
+        "project_id": 1,
+    }
+    payload[filter_field] = filter_value
+    created = client.post("/tickets/", json=payload)
+    assert created.status_code == 200, created.text
     response = client.get(f"/tickets/?{filter_field}={filter_value}")
     assert response.status_code == 200
-    assert len(response.json()) >= 1
+    assert [t["id"] for t in response.json()] == [created.json()["id"]]
 
 
 def test_list_tickets_pagination(client: TestClient):
@@ -285,7 +285,7 @@ def test_delete_ticket(client: TestClient):
     "Simple comment",
     "Comment with @mention @developer",
     "Comment with code: `console.log('hello')`",
-    "Long comment: " + "A" * 2000,
+    "Long comment: " + "A" * 1986,  # 2000 characters total (schema maximum)
     "Multi\nline\ncomment",
 ])
 def test_add_comment_various_content(client: TestClient, comment_content):

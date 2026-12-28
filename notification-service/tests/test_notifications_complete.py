@@ -73,7 +73,7 @@ class TestUnreadCount:
         client.post("/notifications/", json={"user_id": 1, "title": "N2", "message": "M"})
         client.post("/notifications/", json={"user_id": 2, "title": "N3", "message": "M"})
         client.put("/notifications/1/read")
-        r = client.get("/1/unread-count")
+        r = client.get("/notifications/1/unread-count")
         assert r.status_code == 200
         assert r.json()["unread_count"] == 1
 

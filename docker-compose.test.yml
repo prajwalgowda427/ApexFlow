@@ -43,6 +43,21 @@ services:
     environment:
       DATABASE_URL: sqlite:///./test.db
 
+  gateway-test:
+    build:
+      context: ./gateway
+      dockerfile: Dockerfile.test
+    working_dir: /app
+    command: pytest -v
+    volumes:
+      - ./gateway/tests:/app/tests
+    environment:
+      AUTH_SERVICE_URL: http://auth-service:8001
+      TICKET_SERVICE_URL: http://ticket-service:8002
+      PROJECT_SERVICE_URL: http://project-service:8003
+      NOTIFICATION_SERVICE_URL: http://notification-service:8004
+      CACHE_TTL_SECONDS: "30"
+
   frontend-test:
     build:
       context: .

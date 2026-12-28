@@ -104,7 +104,10 @@ frontend work:
 
 The gateway forwards method, body, query string and end-to-end headers, strips
 hop-by-hop headers and strips upstream CORS headers (its own `CORSMiddleware`
-emits CORS from `CORS_ORIGINS`). Unknown services return `404`.
+emits CORS from `CORS_ORIGINS`). Unknown services return `404`. `/sprints/*`
+(project-service) and `/comments/*` (ticket-service) are mounted on those services
+directly but are not in the gateway registry: call them inside the Compose network
+only (comment edits/deletes through the gateway use `/tickets/comments/{id}`).
 
 ### Redis response cache
 
@@ -237,47 +240,62 @@ See [`.env.example`](.env.example). Main groups:
 ## Tests
 
 Frontend tests use Vitest + Testing Library (`frontend/src/__tests__/`); service
-tests use pytest (`<service>/tests/`). Both run inside Docker through
-`docker-compose.test.yml`, which builds each service image and the frontend `dev`
-stage:
+tests use pytest (`<service>/tests/`), including in-process gateway tests.
+Both run inside Docker through `docker-compose.test.yml`, which builds each
+service image and the frontend `dev` stage:
 
 ```bash
-# Frontend unit tests (Navbar, Login, Register, Dashboard, Board, AuthContext)
-docker compose -f docker-compose.test.yml run --rm frontend-test
+# Frontend unit/component tests (10 files, 207 tests)
+docker compose -f docker-compose.test.yml run --rm --no-deps frontend-test npm run test
 
-# Backend service tests
+# Backend service + gateway tests (1,303 tests total)
 docker compose -f docker-compose.test.yml run --rm auth-test
 docker compose -f docker-compose.test.yml run --rm ticket-test
 docker compose -f docker-compose.test.yml run --rm project-test
 docker compose -f docker-compose.test.yml run --rm notification-test
+docker compose -f docker-compose.test.yml run --rm gateway-test
 ```
 
-Test status:
+Test status (verified 28 December 2026):
 
-- **Frontend** — 4 test files / 24 tests pass with Vitest; `tsc --noEmit` is
-  clean and the Vite production build succeeds. The tests exercise Navbar,
-  Login, Register, Dashboard, Board and AuthContext against mocked API modules,
-  including standalone rendering without providers or a Router.
-- **Backend** — the pytest suites were written against earlier iterations of the
-  services and some expectations (status codes, validation rules, token payloads,
-  weak-password handling) do not fully match the current hardened behaviour.
-  Treat the running stack and the route implementations as the source of truth,
-  and update individual test assertions when touching those services.
+- **Frontend**: 207 tests pass in 10 files with Vitest; `tsc --noEmit` is clean
+  and the Vite production build succeeds. The suites cover Navbar and shell/marketing
+  components, Login, Register, Dashboard, Board, ticket detail, new ticket, Projects,
+  Settings, AuthContext, ThemeContext, API utilities, Axios interceptors and route
+  guards against mocked API modules, including standalone rendering without providers
+  or a Router.
+- **Backend**: all five pytest suites pass - 1,303 tests (auth-service 434,
+  ticket-service 439, project-service 225, notification-service 93, gateway 112).
+  Known behaviours are pinned by explicitly named tests (L-02 unauthenticated
+  notifications, L-14 empty `sub` claim accepted).
+- **Live integration**: an 81-check scripted httpx run against the rebuilt Compose
+  stack passed (gateway/CORS, auth lifecycle, projects/members, sprints direct to
+  project-service, tickets/comments/attachments, notifications, Redis cache MISS/HIT,
+  version bumps, TTL bounds, per-token keys, 401 not cached).
+- **Production nginx**: `docker build -f frontend/Dockerfile --target production`
+  succeeds and was smoke-tested (root and hashed assets 200 with gzip, immutable
+  asset caching, SPA fallback on `/board` and `/health`).
 
 ## Documentation
 
 The controlled document set lives in [`docs/`](docs/README.md) as editable Word
-files with matching PDF copies:
+files with matching PDF copies (document version 1.1, dated 28 December 2026):
 
-| Document | Word | PDF |
-| --- | --- | --- |
-| Software Requirements Specification (AF-SRS-001) | [ApexFlow_Software_Requirements_Specification.docx](docs/ApexFlow_Software_Requirements_Specification.docx) | [PDF](docs/pdf/ApexFlow_Software_Requirements_Specification.pdf) |
-| System Architecture Document (AF-ARCH-001) | [ApexFlow_System_Architecture.docx](docs/ApexFlow_System_Architecture.docx) | [PDF](docs/pdf/ApexFlow_System_Architecture.pdf) |
-| Test & Deployment Guide (AF-TDG-001) | [ApexFlow_Test_and_Deployment_Guide.docx](docs/ApexFlow_Test_and_Deployment_Guide.docx) | [PDF](docs/pdf/ApexFlow_Test_and_Deployment_Guide.pdf) |
+| Document | Word | PDF | Pages |
+| --- | --- | --- | --- |
+| Software Requirements Specification (AF-SRS-001) | [ApexFlow_Software_Requirements_Specification.docx](docs/ApexFlow_Software_Requirements_Specification.docx) | [PDF](docs/pdf/ApexFlow_Software_Requirements_Specification.pdf) | 32 |
+| System Architecture Document (AF-ARCH-001) | [ApexFlow_System_Architecture.docx](docs/ApexFlow_System_Architecture.docx) | [PDF](docs/pdf/ApexFlow_System_Architecture.pdf) | 42 |
+| Test & Deployment Guide (AF-TDG-001) | [ApexFlow_Test_and_Deployment_Guide.docx](docs/ApexFlow_Test_and_Deployment_Guide.docx) | [PDF](docs/pdf/ApexFlow_Test_and_Deployment_Guide.pdf) | 40 |
 
-The documents describe and verify the v1.0 baseline at commit `be5e2d6`; the
-Test & Deployment Guide records what was actually executed and marks remaining
-gaps (backend pytest suites, production nginx smoke, hardening) explicitly.
+The documents describe the v1.0 baseline at code commit `be5e2d6`. Revision 1.1
+records the 24 December 2026 baseline evidence alongside the 28 December 2026
+extended verification (1,303 pytest tests, 207 Vitest tests in 10 files, 81-check
+live integration run, production nginx smoke test), corrects the OAuth path to
+`POST /auth/oauth/login`, marks backend pytest limitation L-10 resolved, and adds
+limitations L-13 (gateway does not route `/sprints` or the `/comments` alias) and
+L-14 (empty `sub` claim accepted by ticket-service and project-service). Remaining
+coverage gaps (browser E2E, load, accessibility, timed TTL expiry, Redis outage,
+backup/restore) are marked Specified or Design-reviewed in the guide.
 
 ## Project structure
 
