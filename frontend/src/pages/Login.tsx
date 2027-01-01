@@ -2,6 +2,7 @@ import React, { useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { ArrowRight, AlertCircle, Eye, EyeOff, Lock, Mail } from 'lucide-react'
 import { AuthLayout } from '@/components/AuthLayout'
+import { OAuthButtons } from '@/components/OAuthButtons'
 import { useAuth } from '@/context/AuthContext'
 import api from '@/lib/api'
 import { getApiError } from '@/lib/utils'
@@ -33,12 +34,13 @@ export function Login() {
         headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
       })
       const accessToken: string = res.data.access_token
+      const refreshToken: string | undefined = res.data.refresh_token
 
       // The token is not yet in localStorage, so attach it explicitly.
       const meRes = await api.get('/auth/me', {
         headers: { Authorization: `Bearer ${accessToken}` },
       })
-      login(accessToken, meRes.data)
+      login(accessToken, meRes.data, refreshToken)
       navigate('/dashboard', { replace: true })
     } catch (err) {
       setError(getApiError(err, 'Invalid email or password'))
@@ -92,9 +94,17 @@ export function Login() {
         </div>
 
         <div className="space-y-2">
-          <label htmlFor="password" className="label">
-            Password
-          </label>
+          <div className="flex items-center justify-between gap-2">
+            <label htmlFor="password" className="label">
+              Password
+            </label>
+            <Link
+              to="/forgot-password"
+              className="text-xs font-semibold text-af-primary hover:underline"
+            >
+              Forgot password?
+            </Link>
+          </div>
           <div className="relative">
             <Lock className="pointer-events-none absolute left-3.5 top-1/2 h-[18px] w-[18px] -translate-y-1/2 text-af-muted" />
             <input
@@ -133,6 +143,13 @@ export function Login() {
           )}
         </button>
       </form>
+
+      <div className="my-5 flex items-center gap-3">
+        <span className="h-px flex-1 bg-af-border" />
+        <span className="text-[11px] font-semibold uppercase tracking-wider text-af-muted">or</span>
+        <span className="h-px flex-1 bg-af-border" />
+      </div>
+      <OAuthButtons disabled={loading} />
     </AuthLayout>
   )
 }

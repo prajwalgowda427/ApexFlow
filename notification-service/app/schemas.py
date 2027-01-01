@@ -1,6 +1,6 @@
-from pydantic import BaseModel, Field
+﻿from pydantic import BaseModel, Field
 from datetime import datetime
-from typing import Optional, List
+from typing import Optional
 
 
 class NotificationBase(BaseModel):
@@ -20,6 +20,20 @@ class NotificationOut(NotificationBase):
 
     class Config:
         from_attributes = True
+
+
+class NotificationPreferences(BaseModel):
+    assigned: bool = True
+    comments: bool = True
+    status: bool = False
+    digest: bool = True
+
+
+class NotificationPreferencesUpdate(BaseModel):
+    assigned: Optional[bool] = None
+    comments: Optional[bool] = None
+    status: Optional[bool] = None
+    digest: Optional[bool] = None
 
 
 # Time Complexity: O(1) schema instantiation

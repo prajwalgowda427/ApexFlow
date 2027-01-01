@@ -1,4 +1,4 @@
-from fastapi.testclient import TestClient
+﻿from fastapi.testclient import TestClient
 
 
 def test_create_notification(client: TestClient):
@@ -22,10 +22,10 @@ def test_list_notifications(client: TestClient):
         "/notifications/",
         json={"user_id": 1, "title": "Notif 2", "message": "Msg 2"},
     )
-    client.post(
+    assert client.post(
         "/notifications/",
         json={"user_id": 2, "title": "Other User", "message": "Msg 3"},
-    )
+    ).status_code == 403
     response = client.get("/notifications/?user_id=1")
     assert response.status_code == 200
     assert len(response.json()) == 2

@@ -1,13 +1,12 @@
-services:
+﻿services:
   db:
     image: postgres:15-alpine
-    container_name: apexflow-db
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-apexflow}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-apexflow_dev}
       POSTGRES_DB: ${POSTGRES_DB:-apexflow_auth}
-    ports:
-      - "${DB_PORT:-5432}:5432"
+    # The database is intentionally not published to the host. Only services on
+    # the Compose network can reach it (use `docker compose exec db psql`).
     volumes:
       - apexflow_db_data:/var/lib/postgresql/data
       - ./db-init:/docker-entrypoint-initdb.d:ro
@@ -22,7 +21,6 @@ services:
   # the PostgreSQL volume was created by an earlier version of the stack.
   db-init:
     image: postgres:15-alpine
-    container_name: apexflow-db-init
     environment:
       PGPASSWORD: ${POSTGRES_PASSWORD:-apexflow_dev}
     entrypoint: ["psql"]
@@ -46,10 +44,8 @@ services:
 
   redis:
     image: redis:7-alpine
-    container_name: apexflow-redis
     command: ["redis-server", "--appendonly", "yes"]
-    ports:
-      - "${REDIS_PORT:-6379}:6379"
+    # Redis is internal only (cache + rate-limit counters). Not published to the host.
     volumes:
       - apexflow_redis_data:/data
     healthcheck:
@@ -63,7 +59,6 @@ services:
     build:
       context: ./gateway
       dockerfile: Dockerfile
-    container_name: apexflow-gateway
     ports:
       - "${GATEWAY_PORT:-8000}:8000"
     environment:
@@ -73,6 +68,8 @@ services:
       NOTIFICATION_SERVICE_URL: ${NOTIFICATION_SERVICE_URL:-http://notification-service:8004}
       REDIS_URL: ${REDIS_URL:-redis://redis:6379/0}
       CACHE_TTL_SECONDS: ${CACHE_TTL_SECONDS:-30}
+      RATE_LIMIT_PER_MINUTE: ${RATE_LIMIT_PER_MINUTE:-600}
+      AUTH_RATE_LIMIT_PER_MINUTE: ${AUTH_RATE_LIMIT_PER_MINUTE:-60}
       CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:5173,http://127.0.0.1:5173,http://localhost:3000}
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health')"]
@@ -97,13 +94,31 @@ services:
     build:
       context: ./auth-service
       dockerfile: Dockerfile
-    container_name: apexflow-auth
     environment:
+      ENV: ${ENV:-development}
       DATABASE_URL: postgresql+psycopg2://${POSTGRES_USER:-apexflow}:${POSTGRES_PASSWORD:-apexflow_dev}@db:5432/apexflow_auth
       SECRET_KEY: ${SECRET_KEY:-dev-secret-key-change-in-production}
       ALGORITHM: ${ALGORITHM:-HS256}
       ACCESS_TOKEN_EXPIRE_MINUTES: ${ACCESS_TOKEN_EXPIRE_MINUTES:-30}
+      REFRESH_TOKEN_EXPIRE_DAYS: ${REFRESH_TOKEN_EXPIRE_DAYS:-7}
+      FRONTEND_URL: ${FRONTEND_URL:-http://localhost:5173}
       REDIS_URL: ${REDIS_URL:-redis://redis:6379/0}
+      SMTP_HOST: ${SMTP_HOST:-}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+      SMTP_FROM: ${SMTP_FROM:-no-reply@apexflow.local}
+      SMTP_STARTTLS: ${SMTP_STARTTLS:-true}
+      OAUTH_GOOGLE_CLIENT_ID: ${OAUTH_GOOGLE_CLIENT_ID:-}
+      OAUTH_GOOGLE_CLIENT_SECRET: ${OAUTH_GOOGLE_CLIENT_SECRET:-}
+      OAUTH_GOOGLE_REDIRECT_URI: ${OAUTH_GOOGLE_REDIRECT_URI:-}
+      OAUTH_GITHUB_CLIENT_ID: ${OAUTH_GITHUB_CLIENT_ID:-}
+      OAUTH_GITHUB_CLIENT_SECRET: ${OAUTH_GITHUB_CLIENT_SECRET:-}
+      OAUTH_GITHUB_REDIRECT_URI: ${OAUTH_GITHUB_REDIRECT_URI:-}
+      OAUTH_MICROSOFT_CLIENT_ID: ${OAUTH_MICROSOFT_CLIENT_ID:-}
+      OAUTH_MICROSOFT_CLIENT_SECRET: ${OAUTH_MICROSOFT_CLIENT_SECRET:-}
+      OAUTH_MICROSOFT_REDIRECT_URI: ${OAUTH_MICROSOFT_REDIRECT_URI:-}
+      OAUTH_MICROSOFT_TENANT: ${OAUTH_MICROSOFT_TENANT:-common}
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8001/health')"]
       interval: 10s
@@ -121,12 +136,17 @@ services:
     build:
       context: ./ticket-service
       dockerfile: Dockerfile
-    container_name: apexflow-ticket
     environment:
+      ENV: ${ENV:-development}
       DATABASE_URL: postgresql+psycopg2://${POSTGRES_USER:-apexflow}:${POSTGRES_PASSWORD:-apexflow_dev}@db:5432/apexflow_ticket
       SECRET_KEY: ${SECRET_KEY:-dev-secret-key-change-in-production}
       ALGORITHM: ${ALGORITHM:-HS256}
       ACCESS_TOKEN_EXPIRE_MINUTES: ${ACCESS_TOKEN_EXPIRE_MINUTES:-30}
+      PROJECT_SERVICE_URL: ${PROJECT_SERVICE_URL:-http://project-service:8003}
+      UPLOAD_DIR: ${UPLOAD_DIR:-/data/uploads}
+      MAX_UPLOAD_BYTES: ${MAX_UPLOAD_BYTES:-10485760}
+    volumes:
+      - apexflow_uploads:/data/uploads
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8002/health')"]
       interval: 10s
@@ -138,14 +158,16 @@ services:
         condition: service_healthy
       db-init:
         condition: service_completed_successfully
+      project-service:
+        condition: service_healthy
     restart: unless-stopped
 
   project-service:
     build:
       context: ./project-service
       dockerfile: Dockerfile
-    container_name: apexflow-project
     environment:
+      ENV: ${ENV:-development}
       DATABASE_URL: postgresql+psycopg2://${POSTGRES_USER:-apexflow}:${POSTGRES_PASSWORD:-apexflow_dev}@db:5432/apexflow_project
       SECRET_KEY: ${SECRET_KEY:-dev-secret-key-change-in-production}
       ALGORITHM: ${ALGORITHM:-HS256}
@@ -167,9 +189,11 @@ services:
     build:
       context: ./notification-service
       dockerfile: Dockerfile
-    container_name: apexflow-notification
     environment:
+      ENV: ${ENV:-development}
       DATABASE_URL: postgresql+psycopg2://${POSTGRES_USER:-apexflow}:${POSTGRES_PASSWORD:-apexflow_dev}@db:5432/apexflow_notification
+      SECRET_KEY: ${SECRET_KEY:-dev-secret-key-change-in-production}
+      ALGORITHM: ${ALGORITHM:-HS256}
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8004/health')"]
       interval: 10s
@@ -189,7 +213,6 @@ services:
       context: .
       dockerfile: frontend/Dockerfile
       target: dev
-    container_name: apexflow-frontend
     ports:
       - "${FRONTEND_PORT:-5173}:5173"
     volumes:
@@ -206,3 +229,4 @@ services:
 volumes:
   apexflow_db_data:
   apexflow_redis_data:
+  apexflow_uploads:

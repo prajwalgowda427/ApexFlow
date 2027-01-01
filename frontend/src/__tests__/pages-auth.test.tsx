@@ -62,6 +62,41 @@ describe('Login page', () => {
     expect(screen.getByLabelText('Password')).toHaveAttribute('type', 'password')
     expect(screen.getByRole('button', { name: /Sign in/i })).toHaveAttribute('type', 'submit')
     expect(screen.getByRole('link', { name: 'Create one' })).toHaveAttribute('href', '/register')
+    expect(screen.getByRole('link', { name: 'Forgot password?' })).toHaveAttribute(
+      'href',
+      '/forgot-password',
+    )
+    for (const provider of ['Google', 'GitHub', 'Microsoft']) {
+      expect(screen.getByRole('button', { name: `Continue with ${provider}` })).toBeInTheDocument()
+    }
+  })
+
+  it('stores the refresh token returned at login', async () => {
+    mockedPost.mockResolvedValueOnce({
+      data: { access_token: 'tok-123', refresh_token: 'ref-456' },
+    } as never)
+    mockedGet.mockResolvedValueOnce({ data: PROFILE } as never)
+    renderAt('/login')
+    fill(/Email/, 'ada@example.com')
+    fill(/Password/, 'Password123!')
+    fireEvent.click(screen.getByRole('button', { name: /Sign in/i }))
+    expect(await screen.findByText('DASHBOARD ROUTE')).toBeInTheDocument()
+    expect(localStorage.getItem('apexflow_refresh_token')).toBe('ref-456')
+  })
+
+  it('requests the provider authorization URL and shows the error when OAuth is not configured', async () => {
+    mockedGet.mockRejectedValueOnce({
+      response: { data: { detail: "OAuth provider 'google' is not configured" } },
+    })
+    renderAt('/login')
+    fireEvent.click(screen.getByRole('button', { name: 'Continue with Google' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      "OAuth provider 'google' is not configured",
+    )
+    expect(mockedGet).toHaveBeenCalledWith('/auth/oauth/google/authorize', {
+      params: { redirect_uri: `${window.location.origin}/oauth/callback` },
+    })
+    expect(screen.getByRole('button', { name: 'Continue with Google' })).toBeEnabled()
   })
 
   it('navigates to the register page from the footer link', () => {
@@ -191,6 +226,9 @@ describe('Register page', () => {
     expect(screen.getByText('Use at least 8 characters with a mix of letters and numbers.')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: /Create account/i })).toHaveAttribute('type', 'submit')
     expect(screen.getByRole('link', { name: 'Sign in' })).toHaveAttribute('href', '/login')
+    for (const provider of ['Google', 'GitHub', 'Microsoft']) {
+      expect(screen.getByRole('button', { name: `Continue with ${provider}` })).toBeInTheDocument()
+    }
   })
 
   it('navigates to the login page from the footer link', () => {
@@ -257,15 +295,27 @@ describe('Register page', () => {
     expect(JSON.parse(localStorage.getItem('apexflow_user')!)).toEqual(PROFILE)
   })
 
-  it('submits a short password to the API and surfaces the server validation error', async () => {
+  it('rejects a short password on the client before calling the API', async () => {
+    renderAt('/register')
+    fill(/Full name/i, 'Ada')
+    fill(/Email/i, 'ada@example.com')
+    fill(/Password/i, 'short')
+    fireEvent.click(screen.getByRole('button', { name: /Create account/i }))
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('Password must be at least 8 characters.')
+    expect(mockedPost).not.toHaveBeenCalled()
+    expect(localStorage.getItem('apexflow_token')).toBeNull()
+  })
+
+  it('surfaces server validation details for an otherwise valid form', async () => {
     mockedPost.mockRejectedValueOnce({
       response: {
         data: {
           detail: [
             {
-              loc: ['body', 'password'],
-              msg: 'String should have at least 8 characters',
-              type: 'string_too_short',
+              loc: ['body', 'email'],
+              msg: 'value is not a valid email address',
+              type: 'value_error',
             },
           ],
         },
@@ -274,15 +324,13 @@ describe('Register page', () => {
     renderAt('/register')
     fill(/Full name/i, 'Ada')
     fill(/Email/i, 'ada@example.com')
-    fill(/Password/i, 'short')
+    fill(/Password/i, 'Password123!')
     fireEvent.click(screen.getByRole('button', { name: /Create account/i }))
 
     expect(await screen.findByRole('alert')).toHaveTextContent(
-      'password: String should have at least 8 characters',
+      'email: value is not a valid email address',
     )
     expect(mockedPost).toHaveBeenCalledTimes(1)
-    const [, body] = mockedPost.mock.calls[0] as unknown as [string, Record<string, unknown>]
-    expect(body.password).toBe('short')
     expect(localStorage.getItem('apexflow_token')).toBeNull()
   })
 

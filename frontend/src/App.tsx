@@ -16,9 +16,13 @@ import Board from './pages/Board'
 import { TicketDetail } from './pages/TicketDetail'
 import { NewTicket } from './pages/NewTicket'
 import Projects from './pages/Projects'
+import Sprints from './pages/Sprints'
 import { Settings } from './pages/Settings'
 import { Login } from './pages/Login'
 import { Register } from './pages/Register'
+import { ForgotPassword } from './pages/ForgotPassword'
+import { ResetPassword } from './pages/ResetPassword'
+import { OAuthCallback } from './pages/OAuthCallback'
 import { useAuth } from './context/AuthContext'
 import { Link } from 'react-router-dom'
 
@@ -30,10 +34,38 @@ function FullPageLoader() {
         <div className="h-1 w-40 overflow-hidden rounded-full bg-af-border">
           <div className="h-full w-1/2 animate-pulse rounded-full bg-af-grad" />
         </div>
-        <span className="text-xs font-medium text-af-muted">Loading your workspace…</span>
+        <span className="text-xs font-medium text-af-muted">Loading your workspace...</span>
       </div>
     </div>
   )
+}
+
+/** Browser tab title for every route ("ApexFlow | <Page>"). */
+export function pageTitleFor(pathname: string): string {
+  if (pathname === '/') return 'ApexFlow | Homepage'
+  if (pathname === '/features') return 'ApexFlow | Features'
+  if (pathname === '/pricing') return 'ApexFlow | Pricing'
+  if (pathname === '/login') return 'ApexFlow | Login'
+  if (pathname === '/register') return 'ApexFlow | Create Account'
+  if (pathname === '/forgot-password') return 'ApexFlow | Forgot Password'
+  if (pathname === '/reset-password') return 'ApexFlow | Reset Password'
+  if (pathname === '/oauth/callback') return 'ApexFlow | Signing In'
+  if (pathname === '/dashboard') return 'ApexFlow | Dashboard'
+  if (pathname === '/board' || pathname === '/tickets') return 'ApexFlow | Kanban Board'
+  if (pathname === '/tickets/new') return 'ApexFlow | New Ticket'
+  if (/^\/tickets\/\d+\/?$/.test(pathname)) return 'ApexFlow | Ticket Details'
+  if (pathname === '/projects' || pathname === '/projects/new') return 'ApexFlow | Projects'
+  if (pathname === '/sprints') return 'ApexFlow | Sprints'
+  if (pathname === '/settings' || pathname === '/settings/security') return 'ApexFlow | Settings'
+  return 'ApexFlow | Page Not Found'
+}
+
+function DocumentTitleManager() {
+  const { pathname } = useLocation()
+  useEffect(() => {
+    document.title = pageTitleFor(pathname)
+  }, [pathname])
+  return null
 }
 
 // Protected route wrapper
@@ -121,6 +153,7 @@ function NotFound() {
 export default function App() {
   return (
     <BrowserRouter>
+      <DocumentTitleManager />
       <ScrollManager />
       <Routes>
         {/* Public marketing site */}
@@ -147,6 +180,9 @@ export default function App() {
         {/* Auth pages (no navbar/footer) */}
         <Route path="/login" element={<PublicRoute><Login /></PublicRoute>} />
         <Route path="/register" element={<PublicRoute><Register /></PublicRoute>} />
+        <Route path="/forgot-password" element={<PublicRoute><ForgotPassword /></PublicRoute>} />
+        <Route path="/reset-password" element={<ResetPassword />} />
+        <Route path="/oauth/callback" element={<OAuthCallback />} />
 
         {/* Protected application */}
         <Route
@@ -162,6 +198,7 @@ export default function App() {
           <Route path="/tickets/:id" element={<TicketDetail />} />
           <Route path="/projects" element={<Projects />} />
           <Route path="/projects/new" element={<Navigate to="/projects?new=1" replace />} />
+          <Route path="/sprints" element={<Sprints />} />
           <Route path="/settings" element={<Settings />} />
           <Route path="/settings/security" element={<Navigate to="/settings" replace />} />
         </Route>

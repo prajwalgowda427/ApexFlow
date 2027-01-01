@@ -1,5 +1,5 @@
-import React, { useState } from 'react'
-import { Link } from 'react-router-dom'
+import React, { useEffect, useState } from 'react'
+import { Link, useLocation } from 'react-router-dom'
 import {
   AlertCircle,
   Bell,
@@ -47,20 +47,27 @@ const THEME_OPTIONS: { value: ThemePreference; label: string; description: strin
 
 const fieldClasses = 'input !py-2.5 text-sm'
 
-function readNotificationPrefs(): Record<string, boolean> {
-  const defaults = Object.fromEntries(DEFAULT_NOTIFICATIONS.map((item) => [item.id, item.id !== 'status']))
-  try {
-    const raw = localStorage.getItem('apexflow_notifications')
-    if (!raw) return defaults
-    const stored = JSON.parse(raw) as Record<string, unknown>
-    const merged: Record<string, boolean> = { ...defaults }
+const DEFAULT_PREFS: Record<string, boolean> = {
+  assigned: true,
+  comments: true,
+  status: false,
+  digest: true,
+}
+
+function mergePrefs(source: unknown): Record<string, boolean> {
+  const merged = { ...DEFAULT_PREFS }
+  if (source && typeof source === 'object') {
+    const stored = source as Record<string, unknown>
     for (const item of DEFAULT_NOTIFICATIONS) {
-      if (typeof stored?.[item.id] === 'boolean') merged[item.id] = stored[item.id] as boolean
+      if (typeof stored[item.id] === 'boolean') merged[item.id] = stored[item.id] as boolean
     }
-    return merged
-  } catch {
-    return defaults
   }
+  return merged
+}
+
+function initialTabFromLocation(search: string): TabId {
+  const requested = new URLSearchParams(search).get('tab')
+  return requested === 'notifications' ? 'notifications' : 'profile'
 }
 
 function Toggle({
@@ -92,7 +99,8 @@ function Toggle({
 export function Settings() {
   const { user, logout, updateUser } = useAuth()
   const { theme, resolvedTheme, setTheme } = useTheme()
-  const [activeTab, setActiveTab] = useState<TabId>('profile')
+  const location = useLocation()
+  const [activeTab, setActiveTab] = useState<TabId>(() => initialTabFromLocation(location.search))
 
   // Profile
   const [name, setName] = useState(user?.name || '')
@@ -109,19 +117,56 @@ export function Settings() {
   const [passwordError, setPasswordError] = useState('')
   const [passwordSaved, setPasswordSaved] = useState('')
 
-  // Notifications (persisted locally on this device)
-  const [notifications, setNotifications] = useState<Record<string, boolean>>(readNotificationPrefs)
+  // Notifications (persisted server-side per account)
+  const [notifications, setNotifications] = useState<Record<string, boolean>>({ ...DEFAULT_PREFS })
+  const [prefsLoading, setPrefsLoading] = useState(false)
+  const [prefsSaving, setPrefsSaving] = useState(false)
+  const [prefsError, setPrefsError] = useState('')
+  const [prefsSaved, setPrefsSaved] = useState(false)
 
-  const updateNotification = (key: string, checked: boolean) => {
-    setNotifications((current) => {
-      const next = { ...current, [key]: checked }
+  useEffect(() => {
+    if (activeTab !== 'notifications') return
+    let cancelled = false
+    const loadPrefs = async () => {
+      setPrefsLoading(true)
+      setPrefsError('')
       try {
-        localStorage.setItem('apexflow_notifications', JSON.stringify(next))
-      } catch {
-        // Ignore storage errors; the toggle still works for this session.
+        const res = await api.get('/notifications/preferences')
+        if (!cancelled) setNotifications(mergePrefs(res?.data))
+      } catch (err) {
+        if (!cancelled) {
+          setPrefsError(getApiError(err, 'Could not load notification preferences.'))
+        }
+      } finally {
+        if (!cancelled) setPrefsLoading(false)
       }
-      return next
-    })
+    }
+    loadPrefs()
+    return () => {
+      cancelled = true
+    }
+  }, [activeTab])
+
+  const updateNotification = async (key: string, checked: boolean) => {
+    const previous = notifications
+    const next = { ...notifications, [key]: checked }
+    setNotifications(next)
+    setPrefsError('')
+    setPrefsSaved(false)
+    setPrefsSaving(true)
+    try {
+      const res = await api.put('/notifications/preferences', { [key]: checked })
+      if (res?.data && typeof res.data === 'object') {
+        setNotifications(mergePrefs(res.data))
+      }
+      setPrefsSaved(true)
+      window.setTimeout(() => setPrefsSaved(false), 3500)
+    } catch (err) {
+      setNotifications(previous)
+      setPrefsError(getApiError(err, 'Could not save notification preferences.'))
+    } finally {
+      setPrefsSaving(false)
+    }
   }
 
   const handleProfileSave = async (e: React.FormEvent) => {
@@ -427,7 +472,33 @@ export function Settings() {
           {activeTab === 'notifications' && (
             <section className="card p-5 sm:p-7">
               <h2 className="text-lg font-bold text-af-ink">Notifications</h2>
-              <p className="mt-1 text-sm text-af-body">Choose which updates you want to hear about.</p>
+              <p className="mt-1 text-sm text-af-body">
+                Choose which updates you want to hear about. Preferences are saved to your account.
+              </p>
+
+              {prefsLoading && (
+                <p role="status" className="mt-5 text-xs text-af-muted">
+                  Loading notification preferences...
+                </p>
+              )}
+              {prefsError && (
+                <p
+                  role="alert"
+                  className="mt-5 flex items-start gap-2 rounded-xl border border-rose-500/25 bg-rose-500/10 px-4 py-3 text-sm text-rose-700 dark:text-rose-300"
+                >
+                  <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
+                  {prefsError}
+                </p>
+              )}
+              {prefsSaved && (
+                <p
+                  role="status"
+                  className="mt-5 flex items-center gap-2 rounded-xl border border-emerald-500/25 bg-emerald-500/10 px-4 py-3 text-sm font-medium text-emerald-700 dark:text-emerald-300"
+                >
+                  <CheckCircle2 className="h-4 w-4 shrink-0" />
+                  Notification preferences saved.
+                </p>
+              )}
 
               <div className="mt-6 space-y-3">
                 {DEFAULT_NOTIFICATIONS.map((item) => (
@@ -452,7 +523,9 @@ export function Settings() {
               </div>
 
               <p className="mt-5 rounded-xl border border-af-border bg-af-surface-2/40 px-4 py-3 text-xs text-af-muted">
-                Changes are saved automatically on this device.
+                {prefsSaving
+                  ? 'Saving your preferences...'
+                  : 'Changes are saved to your account and apply on every device.'}
               </p>
             </section>
           )}

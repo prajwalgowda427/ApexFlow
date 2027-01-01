@@ -1,9 +1,10 @@
-"""
+﻿"""
 Extensive Notification Service Tests - Parametrized cases
 Time/Space Complexity documented per test group
 """
 import pytest
 from fastapi.testclient import TestClient
+from app.models import Notification
 
 
 # ============================================================
@@ -26,6 +27,8 @@ def test_create_notification_parametrized(client: TestClient, user_id, title, me
     )
     if len(title) > 200 or not title:
         assert response.status_code == 422
+    elif user_id != 1:
+        assert response.status_code == 403
     else:
         assert response.status_code == 200
         data = response.json()
@@ -38,11 +41,13 @@ def test_create_notification_parametrized(client: TestClient, user_id, title, me
 # NOTIFICATION LISTING
 # ============================================================
 
-def test_list_notifications_by_user(client: TestClient):
+def test_list_notifications_by_user(client: TestClient, db_session):
     """Time: O(K) | Space: O(K)"""
     for i in range(5):
         client.post("/notifications/", json={"user_id": 1, "title": f"Notif {i}", "message": f"Msg {i}"})
-    client.post("/notifications/", json={"user_id": 2, "title": "Other User", "message": "Msg"})
+    db_session.add(Notification(user_id=2, title="Other User", message="Msg", is_read=False))
+    db_session.commit()
+    assert client.get("/notifications/?user_id=2").status_code == 403
     response = client.get("/notifications/?user_id=1")
     assert response.status_code == 200
     assert len(response.json()) == 5
@@ -103,15 +108,17 @@ def test_mark_nonexistent_as_read(client: TestClient):
 # UNREAD COUNT
 # ============================================================
 
-def test_unread_count(client: TestClient):
+def test_unread_count(client: TestClient, db_session):
     """Time: O(1) | Space: O(1)"""
     client.post("/notifications/", json={"user_id": 1, "title": "N1", "message": "Msg"})
     client.post("/notifications/", json={"user_id": 1, "title": "N2", "message": "Msg"})
-    client.post("/notifications/", json={"user_id": 2, "title": "N3", "message": "Msg"})
+    db_session.add(Notification(user_id=2, title="N3", message="Msg", is_read=False))
+    db_session.commit()
     client.put("/notifications/1/read")
     response = client.get("/notifications/1/unread-count")
     assert response.status_code == 200
     assert response.json()["unread_count"] == 1
+    assert client.get("/notifications/2/unread-count").status_code == 403
 
 
 # ============================================================

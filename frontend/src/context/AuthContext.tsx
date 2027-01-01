@@ -1,5 +1,6 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react'
 import type { ReactNode } from 'react'
+import api from '@/lib/api'
 
 export type User = {
   id: number
@@ -15,13 +16,14 @@ export type User = {
 type AuthContextType = {
   user: User | null
   token: string | null
-  login: (token: string, user: User) => void
+  login: (token: string, user: User, refreshToken?: string | null) => void
   logout: () => void
   updateUser: (patch: Partial<User>) => void
   isLoading: boolean
 }
 
 const TOKEN_KEY = 'apexflow_token'
+const REFRESH_KEY = 'apexflow_refresh_token'
 const USER_KEY = 'apexflow_user'
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined)
@@ -61,15 +63,26 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setIsLoading(false)
   }, [])
 
-  const login = useCallback((tokenValue: string, userData: User) => {
+  const login = useCallback((tokenValue: string, userData: User, refreshToken?: string | null) => {
     localStorage.setItem(TOKEN_KEY, tokenValue)
     localStorage.setItem(USER_KEY, JSON.stringify(userData))
+    if (refreshToken) {
+      localStorage.setItem(REFRESH_KEY, refreshToken)
+    } else {
+      localStorage.removeItem(REFRESH_KEY)
+    }
     setToken(tokenValue)
     setUser(userData)
   }, [])
 
   const logout = useCallback(() => {
+    const refreshToken = localStorage.getItem(REFRESH_KEY)
+    if (refreshToken) {
+      // Best-effort server-side revocation; local logout must still succeed offline.
+      Promise.resolve(api.post('/auth/logout', { refresh_token: refreshToken })).catch(() => {})
+    }
     localStorage.removeItem(TOKEN_KEY)
+    localStorage.removeItem(REFRESH_KEY)
     localStorage.removeItem(USER_KEY)
     setToken(null)
     setUser(null)

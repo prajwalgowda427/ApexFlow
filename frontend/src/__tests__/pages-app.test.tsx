@@ -492,32 +492,71 @@ describe('Settings page', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('Current password is incorrect')
   })
 
-  it('uses notification defaults, persists toggles and survives corrupted storage', () => {
+  it('loads notification preferences from the API and saves toggles server-side', async () => {
     seedUser()
+    mockedGet.mockResolvedValueOnce({
+      data: { assigned: true, comments: false, status: true, digest: true },
+    })
+    mockedPut.mockResolvedValueOnce({
+      data: { assigned: true, comments: false, status: true, digest: false },
+    })
     renderWithAuth(<Settings />)
     fireEvent.click(screen.getByRole('button', { name: /Notifications/i }))
+
+    await waitFor(() =>
+      expect(mockedGet).toHaveBeenCalledWith('/notifications/preferences'),
+    )
+    await waitFor(() => expect(screen.getByLabelText('Comment on your ticket')).not.toBeChecked())
+    expect(screen.getByLabelText('Ticket assigned to you')).toBeChecked()
+    expect(screen.getByLabelText('Status change on watched ticket')).toBeChecked()
+    expect(screen.getByLabelText('Daily digest email')).toBeChecked()
+
+    fireEvent.click(screen.getByLabelText('Daily digest email'))
+    expect(await screen.findByText('Notification preferences saved.')).toBeInTheDocument()
+    expect(mockedPut).toHaveBeenCalledWith('/notifications/preferences', { digest: false })
+    expect(screen.getByLabelText('Daily digest email')).not.toBeChecked()
+  })
+
+  it('applies server defaults when preference fields are missing from the response', async () => {
+    seedUser()
+    mockedGet.mockResolvedValueOnce({ data: {} })
+    mockedPut.mockResolvedValueOnce({ data: { status: true } })
+    renderWithAuth(<Settings />)
+    fireEvent.click(screen.getByRole('button', { name: /Notifications/i }))
+    await waitFor(() => expect(mockedGet).toHaveBeenCalledWith('/notifications/preferences'))
     expect(screen.getByLabelText('Ticket assigned to you')).toBeChecked()
     expect(screen.getByLabelText('Comment on your ticket')).toBeChecked()
     expect(screen.getByLabelText('Status change on watched ticket')).not.toBeChecked()
-    expect(screen.getByLabelText('Daily digest email')).toBeChecked()
 
     fireEvent.click(screen.getByLabelText('Status change on watched ticket'))
-    fireEvent.click(screen.getByLabelText('Daily digest email'))
-    expect(JSON.parse(localStorage.getItem('apexflow_notifications')!)).toEqual({
-      assigned: true,
-      comments: true,
-      status: true,
-      digest: false,
-    })
+    await waitFor(() =>
+      expect(mockedPut).toHaveBeenCalledWith('/notifications/preferences', { status: true }),
+    )
   })
 
-  it('ignores corrupted notification preferences stored locally', () => {
+  it('shows errors when preferences fail to load or save and reverts the optimistic toggle', async () => {
     seedUser()
-    localStorage.setItem('apexflow_notifications', '{not json')
+    mockedGet.mockRejectedValueOnce({ response: { data: { detail: 'Preferences unavailable' } } })
     renderWithAuth(<Settings />)
     fireEvent.click(screen.getByRole('button', { name: /Notifications/i }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('Preferences unavailable')
     expect(screen.getByLabelText('Ticket assigned to you')).toBeChecked()
-    expect(screen.getByLabelText('Status change on watched ticket')).not.toBeChecked()
+
+    mockedPut.mockRejectedValueOnce({ response: { data: { detail: 'Cannot save preferences' } } })
+    fireEvent.click(screen.getByLabelText('Daily digest email'))
+    expect(await screen.findByRole('alert')).toHaveTextContent('Cannot save preferences')
+    expect(screen.getByLabelText('Daily digest email')).toBeChecked()
+  })
+
+  it('opens the notifications tab from an AppShell ?tab=notifications link', async () => {
+    seedUser()
+    mockedGet.mockResolvedValueOnce({
+      data: { assigned: true, comments: true, status: false, digest: true },
+    })
+    renderWithAuth(<Settings />, '/settings?tab=notifications')
+    expect(await screen.findByRole('heading', { level: 2, name: 'Notifications' })).toBeInTheDocument()
+    await waitFor(() => expect(mockedGet).toHaveBeenCalledWith('/notifications/preferences'))
+    expect(screen.getByRole('button', { name: /Notifications/i })).toHaveAttribute('aria-current', 'page')
   })
 
   it('renders the appearance tab and persists a new theme choice', async () => {
@@ -575,6 +614,7 @@ function makeTicket(overrides: Record<string, unknown> = {}) {
     created_at: '2026-12-20T10:00:00Z',
     updated_at: '2026-12-21T10:00:00Z',
     closed_at: null,
+    attachments: [],
     comments: [
       {
         id: 1,
@@ -817,6 +857,206 @@ describe('TicketDetail page', () => {
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
     expect(screen.getByRole('heading', { name: 'Fix checkout crash' })).toBeInTheDocument()
   })
+
+  it('lists embedded attachments with human-readable sizes', async () => {
+    seedUser()
+    mockedGet.mockResolvedValueOnce({
+      data: makeTicket({
+        attachments: [
+          {
+            id: 11,
+            ticket_id: 42,
+            file_name: 'error-log.txt',
+            file_url: '/tickets/attachments/11/download',
+            file_size: 2048,
+            uploaded_by_id: 7,
+            created_at: '2026-12-22T10:00:00Z',
+          },
+        ],
+      }),
+    })
+    renderTicketDetail()
+    expect(await screen.findByText('Attachments (1)')).toBeInTheDocument()
+    expect(screen.getByText('error-log.txt')).toBeInTheDocument()
+    expect(screen.getByText('2.0 KB')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Download error-log.txt' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Delete error-log.txt' })).toBeInTheDocument()
+  })
+
+  it('fetches attachments separately when the ticket payload does not embed them', async () => {
+    seedUser()
+    mockedGet.mockResolvedValueOnce({ data: makeTicket({ attachments: undefined }) })
+    mockedGet.mockResolvedValueOnce({
+      data: [
+        {
+          id: 12,
+          ticket_id: 42,
+          file_name: 'screenshot.png',
+          file_url: '/tickets/attachments/12/download',
+          file_size: 1024,
+          uploaded_by_id: 7,
+          created_at: '2026-12-22T10:00:00Z',
+        },
+      ],
+    })
+    renderTicketDetail()
+    expect(await screen.findByText('screenshot.png')).toBeInTheDocument()
+    expect(mockedGet).toHaveBeenCalledWith('/tickets/42/attachments')
+    expect(screen.getByText('Attachments (1)')).toBeInTheDocument()
+  })
+
+  it('degrades to no attachments when the fallback request fails', async () => {
+    seedUser()
+    mockedGet.mockResolvedValueOnce({ data: makeTicket({ comments: [], attachments: undefined }) })
+    mockedGet.mockRejectedValueOnce(new Error('attachments down'))
+    renderTicketDetail()
+    expect(await screen.findByText('No attachments yet.')).toBeInTheDocument()
+    expect(screen.getByText('Attachments (0)')).toBeInTheDocument()
+  })
+
+  it('uploads an attachment as multipart form data and appends it to the list', async () => {
+    seedUser()
+    mockedGet.mockResolvedValueOnce({ data: makeTicket() })
+    mockedPost.mockResolvedValueOnce({
+      data: {
+        id: 21,
+        ticket_id: 42,
+        file_name: 'notes.pdf',
+        file_url: '/tickets/attachments/21/download',
+        file_size: 3040,
+        uploaded_by_id: 7,
+        created_at: '2026-12-23T10:00:00Z',
+      },
+    })
+    renderTicketDetail()
+    await screen.findByRole('heading', { name: 'Fix checkout crash' })
+    const file = new File(['hello'], 'notes.pdf', { type: 'application/pdf' })
+    fireEvent.change(screen.getByLabelText('Upload attachment'), { target: { files: [file] } })
+    expect(await screen.findByText('notes.pdf')).toBeInTheDocument()
+    expect(mockedPost).toHaveBeenCalledWith(
+      '/tickets/42/attachments/upload',
+      expect.any(FormData),
+      { headers: { 'Content-Type': 'multipart/form-data' } },
+    )
+    expect(screen.getByText('Attachments (1)')).toBeInTheDocument()
+    expect(screen.getByText('3.0 KB')).toBeInTheDocument()
+  })
+
+  it('shows the API error when an attachment upload fails', async () => {
+    seedUser()
+    mockedGet.mockResolvedValueOnce({ data: makeTicket() })
+    mockedPost.mockRejectedValueOnce({ response: { data: { detail: 'Attachment exceeds 10485760 bytes' } } })
+    renderTicketDetail()
+    await screen.findByRole('heading', { name: 'Fix checkout crash' })
+    const file = new File(['x'], 'huge.bin', { type: 'application/octet-stream' })
+    fireEvent.change(screen.getByLabelText('Upload attachment'), { target: { files: [file] } })
+    expect(await screen.findByRole('alert')).toHaveTextContent('Attachment exceeds 10485760 bytes')
+    expect(screen.getByText('Attachments (0)')).toBeInTheDocument()
+  })
+
+  it('downloads an attachment as a blob and revokes the object URL', async () => {
+    seedUser()
+    mockedGet.mockResolvedValueOnce({
+      data: makeTicket({
+        attachments: [
+          {
+            id: 11,
+            ticket_id: 42,
+            file_name: 'error-log.txt',
+            file_url: '/tickets/attachments/11/download',
+            file_size: 2048,
+          },
+        ],
+      }),
+    })
+    mockedGet.mockResolvedValueOnce({ data: new Blob(['log'], { type: 'text/plain' }) })
+    const createObjectURL = vi.fn(() => 'blob:mock-url')
+    const revokeObjectURL = vi.fn()
+    Object.defineProperty(URL, 'createObjectURL', { value: createObjectURL, configurable: true })
+    Object.defineProperty(URL, 'revokeObjectURL', { value: revokeObjectURL, configurable: true })
+    const clickSpy = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {})
+    renderTicketDetail()
+    await screen.findByText('error-log.txt')
+    fireEvent.click(screen.getByRole('button', { name: 'Download error-log.txt' }))
+    await waitFor(() =>
+      expect(mockedGet).toHaveBeenCalledWith('/tickets/attachments/11/download', {
+        responseType: 'blob',
+      }),
+    )
+    await waitFor(() => expect(clickSpy).toHaveBeenCalled())
+    expect(createObjectURL).toHaveBeenCalled()
+    expect(revokeObjectURL).toHaveBeenCalledWith('blob:mock-url')
+    clickSpy.mockRestore()
+  })
+
+  it('reports the download error when the attachment request fails', async () => {
+    seedUser()
+    mockedGet.mockResolvedValueOnce({
+      data: makeTicket({
+        attachments: [
+          {
+            id: 11,
+            ticket_id: 42,
+            file_name: 'error-log.txt',
+            file_url: '/tickets/attachments/11/download',
+            file_size: 2048,
+          },
+        ],
+      }),
+    })
+    mockedGet.mockRejectedValueOnce({ response: { data: { detail: 'Attachment file not found' } } })
+    renderTicketDetail()
+    await screen.findByText('error-log.txt')
+    fireEvent.click(screen.getByRole('button', { name: 'Download error-log.txt' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('Attachment file not found')
+  })
+
+  it('deletes an attachment and removes it from the list', async () => {
+    seedUser()
+    mockedGet.mockResolvedValueOnce({
+      data: makeTicket({
+        attachments: [
+          {
+            id: 11,
+            ticket_id: 42,
+            file_name: 'error-log.txt',
+            file_url: '/tickets/attachments/11/download',
+            file_size: 2048,
+          },
+        ],
+      }),
+    })
+    mockedDelete.mockResolvedValueOnce({ data: null })
+    renderTicketDetail()
+    await screen.findByText('error-log.txt')
+    fireEvent.click(screen.getByRole('button', { name: 'Delete error-log.txt' }))
+    await waitFor(() => expect(mockedDelete).toHaveBeenCalledWith('/tickets/attachments/11'))
+    expect(screen.queryByText('error-log.txt')).not.toBeInTheDocument()
+    expect(screen.getByText('No attachments yet.')).toBeInTheDocument()
+  })
+
+  it('keeps the attachment and reports the API error when deletion fails', async () => {
+    seedUser()
+    mockedGet.mockResolvedValueOnce({
+      data: makeTicket({
+        attachments: [
+          {
+            id: 11,
+            ticket_id: 42,
+            file_name: 'error-log.txt',
+            file_url: '/tickets/attachments/11/download',
+            file_size: 2048,
+          },
+        ],
+      }),
+    })
+    mockedDelete.mockRejectedValueOnce({ response: { data: { detail: 'Not allowed' } } })
+    renderTicketDetail()
+    await screen.findByText('error-log.txt')
+    fireEvent.click(screen.getByRole('button', { name: 'Delete error-log.txt' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('Not allowed')
+    expect(screen.getByText('error-log.txt')).toBeInTheDocument()
+  })
 })
 
 // ---------------------------------------------------------------------------
@@ -893,8 +1133,89 @@ describe('App routing', () => {
   it('renders the public features and pricing routes', () => {
     const { unmount } = renderApp('/pricing')
     expect(screen.getByRole('navigation')).toBeInTheDocument()
+    expect(document.title).toBe('ApexFlow | Pricing')
     unmount()
     renderApp('/features')
     expect(screen.getByRole('navigation')).toBeInTheDocument()
+    expect(document.title).toBe('ApexFlow | Features')
+  })
+
+  it('renders the sprints route inside the app shell', async () => {
+    seedUser()
+    mockedGet.mockResolvedValue({ data: [] })
+    renderApp('/sprints')
+    expect(await screen.findByText('No projects yet')).toBeInTheDocument()
+    expect(document.title).toBe('ApexFlow | Sprints')
+    expect(screen.getByRole('navigation', { name: 'Main navigation' })).toBeInTheDocument()
+  })
+
+  it('renders the forgot-password and reset-password routes', async () => {
+    const forgot = renderApp('/forgot-password')
+    expect(screen.getByRole('heading', { level: 1, name: 'Forgot password?' })).toBeInTheDocument()
+    expect(document.title).toBe('ApexFlow | Forgot Password')
+    forgot.unmount()
+
+    renderApp('/reset-password?token=abc')
+    expect(screen.getByRole('heading', { level: 1, name: 'Reset password' })).toBeInTheDocument()
+    expect(document.title).toBe('ApexFlow | Reset Password')
+  })
+
+  it('renders the OAuth callback route', async () => {
+    window.history.pushState({}, '', '/oauth/callback?error=access_denied')
+    render(
+      <ThemeProvider>
+        <AuthProvider>
+          <App />
+        </AuthProvider>
+      </ThemeProvider>,
+    )
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Sign-in was cancelled or denied by the provider (access_denied).',
+    )
+    expect(document.title).toBe('ApexFlow | Signing In')
+  })
+
+  it('sets a distinct ApexFlow browser title for every main route', async () => {
+    const publicTitles: [string, string][] = [
+      ['/', 'ApexFlow | Homepage'],
+      ['/login', 'ApexFlow | Login'],
+      ['/register', 'ApexFlow | Create Account'],
+    ]
+    for (const [path, title] of publicTitles) {
+      window.history.pushState({}, '', path)
+      const view = render(
+        <ThemeProvider>
+          <AuthProvider>
+            <App />
+          </AuthProvider>
+        </ThemeProvider>,
+      )
+      await waitFor(() => expect(document.title).toBe(title))
+      view.unmount()
+    }
+
+    seedUser()
+    mockedGet.mockResolvedValue({ data: [] })
+    const privateTitles: [string, string][] = [
+      ['/dashboard', 'ApexFlow | Dashboard'],
+      ['/board', 'ApexFlow | Kanban Board'],
+      ['/tickets/new', 'ApexFlow | New Ticket'],
+      ['/tickets/42', 'ApexFlow | Ticket Details'],
+      ['/projects', 'ApexFlow | Projects'],
+      ['/settings', 'ApexFlow | Settings'],
+      ['/does-not-exist', 'ApexFlow | Page Not Found'],
+    ]
+    for (const [path, title] of privateTitles) {
+      window.history.pushState({}, '', path)
+      const view = render(
+        <ThemeProvider>
+          <AuthProvider>
+            <App />
+          </AuthProvider>
+        </ThemeProvider>,
+      )
+      await waitFor(() => expect(document.title).toBe(title))
+      view.unmount()
+    }
   })
 })

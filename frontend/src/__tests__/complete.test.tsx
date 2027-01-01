@@ -84,12 +84,22 @@ describe('Register Page', () => {
     expect(screen.getByRole('button', { name: /Create account/i })).toBeInTheDocument()
   })
 
-  it('shows min length error', async () => {
-    vi.mocked(api.post).mockRejectedValueOnce({ response: { data: { detail: 'Validation error' } } })
+  it('shows min length error without calling the API', async () => {
     render(wrap(<Register />))
     fireEvent.change(screen.getByLabelText(/Full name/i), { target: { value: 'Test' } })
     fireEvent.change(screen.getByLabelText(/Email/i), { target: { value: 'a@b.com' } })
     fireEvent.change(screen.getByLabelText(/Password/i), { target: { value: 'short' } })
+    fireEvent.click(screen.getByRole('button', { name: /Create account/i }))
+    expect(await screen.findByText(/Password must be at least 8 characters/i)).toBeInTheDocument()
+    expect(api.post).not.toHaveBeenCalled()
+  })
+
+  it('shows the server validation error for an otherwise valid form', async () => {
+    vi.mocked(api.post).mockRejectedValueOnce({ response: { data: { detail: 'Validation error' } } })
+    render(wrap(<Register />))
+    fireEvent.change(screen.getByLabelText(/Full name/i), { target: { value: 'Test' } })
+    fireEvent.change(screen.getByLabelText(/Email/i), { target: { value: 'a@b.com' } })
+    fireEvent.change(screen.getByLabelText(/Password/i), { target: { value: 'Password123!' } })
     fireEvent.click(screen.getByRole('button', { name: /Create account/i }))
     expect(await screen.findByText(/Validation error/i)).toBeInTheDocument()
   })
@@ -154,6 +164,8 @@ describe('Board', () => {
     expect(screen.getByText(/In Review/i)).toBeInTheDocument()
     expect(screen.getByText(/Testing/i)).toBeInTheDocument()
     expect(screen.getByText(/Done/i)).toBeInTheDocument()
+    expect(screen.getByText(/Blocked/i)).toBeInTheDocument()
+    expect(screen.getByText(/Cancelled/i)).toBeInTheDocument()
   })
 
   it('renders add ticket button', () => {

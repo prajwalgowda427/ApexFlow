@@ -70,21 +70,6 @@ class CommentOut(CommentBase):
         from_attributes = True
 
 
-class TicketOut(TicketBase):
-    id: int
-    project_id: int
-    reporter_id: int
-    created_at: datetime
-    updated_at: Optional[datetime] = None
-    closed_at: Optional[datetime] = None
-    resolution: Optional[str] = None
-    # Embedded so the ticket detail page can render comments with one request.
-    comments: List[CommentOut] = Field(default_factory=list)
-
-    class Config:
-        from_attributes = True
-
-
 class TicketAttachmentOut(BaseModel):
     id: int
     file_name: str
@@ -93,6 +78,23 @@ class TicketAttachmentOut(BaseModel):
     ticket_id: int
     uploaded_by_id: int
     created_at: datetime
+
+    class Config:
+        from_attributes = True
+
+
+class TicketOut(TicketBase):
+    id: int
+    project_id: int
+    reporter_id: int
+    created_at: datetime
+    updated_at: Optional[datetime] = None
+    closed_at: Optional[datetime] = None
+    resolution: Optional[str] = None
+    # Embedded so the ticket detail page can render comments and attachments
+    # with one request.
+    comments: List[CommentOut] = Field(default_factory=list)
+    attachments: List[TicketAttachmentOut] = Field(default_factory=list)
 
     class Config:
         from_attributes = True

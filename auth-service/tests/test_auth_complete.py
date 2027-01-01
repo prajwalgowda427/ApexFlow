@@ -1,4 +1,4 @@
-"""
+﻿"""
 Complete Auth Tests - Every field, every validation, every edge case
 Time: O(1) per test | Space: O(1) per test
 
@@ -197,13 +197,15 @@ class TestPasswordReset:
 
 
 class TestOAuth:
-    """OAuth providers (mock endpoints mounted under /auth)"""
+    """OAuth providers must be configured; unconfigured providers fail closed."""
 
     @pytest.mark.parametrize("provider", ["google", "github", "microsoft"])
-    def test_valid_provider(self, client, provider):
+    def test_unconfigured_provider_returns_503(self, client, provider, monkeypatch):
+        for suffix in ("CLIENT_ID", "CLIENT_SECRET", "REDIRECT_URI"):
+            monkeypatch.delenv(f"OAUTH_{provider.upper()}_{suffix}", raising=False)
         r = client.post("/auth/oauth/login", json={"provider": provider, "code": "code123"})
-        assert r.status_code == 200
-        assert "access_token" in r.json()
+        assert r.status_code == 503
+        assert "not configured" in r.json()["detail"]
 
     def test_invalid_provider(self, client):
         r = client.post("/auth/oauth/login", json={"provider": "facebook", "code": "code123"})
@@ -215,3 +217,4 @@ class TestHealth:
         r = client.get("/health")
         assert r.status_code == 200
         assert r.json()["status"] == "ok"
+

@@ -1,4 +1,4 @@
-from typing import List
+﻿from typing import List
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.orm import Session
@@ -71,8 +71,26 @@ def update_sprint(
     return sprint
 
 
+@router.delete("/{sprint_id}", status_code=204)
+def delete_sprint(
+    sprint_id: int,
+    db: Session = Depends(get_db),
+    current_user: dict = Depends(get_current_active_user),
+):
+    # Time Complexity: O(1)
+    # Space Complexity: O(1)
+    sprint = db.query(Sprint).filter(Sprint.id == sprint_id).first()
+    if not sprint:
+        raise HTTPException(status_code=404, detail="Sprint not found")
+    require_manager(db, sprint.project_id, current_user["id"])
+    db.delete(sprint)
+    db.commit()
+    return None
+
+
 @router.get("/health")
 def health():
     # Time Complexity: O(1)
     # Space Complexity: O(1)
     return {"service": "project", "status": "ok"}
+

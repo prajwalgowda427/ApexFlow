@@ -38,6 +38,8 @@ const COLUMNS = [
   { id: 'IN_REVIEW', title: 'In Review', dot: 'bg-violet-500', header: 'bg-violet-500/10 text-violet-700 dark:text-violet-300', ring: 'ring-violet-500/25' },
   { id: 'TESTING', title: 'Testing', dot: 'bg-amber-500', header: 'bg-amber-500/10 text-amber-700 dark:text-amber-300', ring: 'ring-amber-500/25' },
   { id: 'DONE', title: 'Done', dot: 'bg-emerald-500', header: 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300', ring: 'ring-emerald-500/25' },
+  { id: 'BLOCKED', title: 'Blocked', dot: 'bg-rose-500', header: 'bg-rose-500/10 text-rose-700 dark:text-rose-300', ring: 'ring-rose-500/25' },
+  { id: 'CANCELLED', title: 'Cancelled', dot: 'bg-slate-400', header: 'bg-slate-500/10 text-af-muted', ring: 'ring-slate-500/20' },
 ]
 
 const selectClasses =

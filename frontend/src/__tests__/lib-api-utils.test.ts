@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import axios from 'axios'
 import api from '@/lib/api'
 import {
   PRIORITY_META,
@@ -8,6 +9,7 @@ import {
   cn,
   formatDate,
   formatDateTime,
+  formatFileSize,
   getApiError,
   initials,
   priorityMeta,
@@ -140,6 +142,82 @@ describe('api response interceptor', () => {
     }
     await expect(api.get('/tickets/')).rejects.toThrow('Network Error')
     expect(localStorage.getItem('apexflow_token')).toBe('token')
+  })
+
+  it('refreshes the access token once and retries the failed request', async () => {
+    localStorage.setItem('apexflow_token', 'old-token')
+    localStorage.setItem('apexflow_refresh_token', 'refresh-1')
+    const postSpy = vi.spyOn(axios, 'post').mockResolvedValue({
+      data: { access_token: 'new-token', refresh_token: 'refresh-2' },
+    })
+    const calls = useAdapter((config) => {
+      const auth = config.headers.Authorization ?? config.headers.authorization
+      if (auth === 'Bearer old-token') return { status: 401, data: { detail: 'expired' } }
+      return { status: 200, data: { ok: true } }
+    })
+    const res = await api.get('/tickets/')
+    expect(res.data).toEqual({ ok: true })
+    expect(postSpy).toHaveBeenCalledWith('http://localhost:8000/auth/refresh', {
+      refresh_token: 'refresh-1',
+    })
+    expect(localStorage.getItem('apexflow_token')).toBe('new-token')
+    expect(localStorage.getItem('apexflow_refresh_token')).toBe('refresh-2')
+    expect(localStorage.getItem('apexflow_user')).not.toBeNull()
+    expect(calls.length).toBe(2)
+  })
+
+  it('shares one refresh request between concurrent 401 responses', async () => {
+    localStorage.setItem('apexflow_token', 'old-token')
+    localStorage.setItem('apexflow_refresh_token', 'refresh-1')
+    const postSpy = vi.spyOn(axios, 'post').mockResolvedValue({
+      data: { access_token: 'new-token' },
+    })
+    const calls = useAdapter((config) => {
+      const auth = config.headers.Authorization ?? config.headers.authorization
+      if (auth === 'Bearer old-token') return { status: 401, data: { detail: 'expired' } }
+      return { status: 200, data: { url: config.url } }
+    })
+    const [first, second] = await Promise.all([api.get('/tickets/'), api.get('/projects/')])
+    expect(first.data.url).toBe('/tickets/')
+    expect(second.data.url).toBe('/projects/')
+    expect(postSpy).toHaveBeenCalledTimes(1)
+    expect(calls.length).toBe(4)
+    expect(localStorage.getItem('apexflow_refresh_token')).toBe('refresh-1')
+  })
+
+  it('clears the session when the refresh token is rejected', async () => {
+    localStorage.setItem('apexflow_token', 'old-token')
+    localStorage.setItem('apexflow_refresh_token', 'expired-refresh')
+    const postSpy = vi.spyOn(axios, 'post').mockRejectedValue(new Error('invalid refresh'))
+    useAdapter(() => ({ status: 401, data: { detail: 'expired' } }))
+    await expect(api.get('/tickets/')).rejects.toBeTruthy()
+    expect(postSpy).toHaveBeenCalledTimes(1)
+    expect(localStorage.getItem('apexflow_token')).toBeNull()
+    expect(localStorage.getItem('apexflow_refresh_token')).toBeNull()
+    expect(localStorage.getItem('apexflow_user')).toBeNull()
+  })
+
+  it('does not try to refresh when a login request itself returns 401', async () => {
+    localStorage.setItem('apexflow_refresh_token', 'refresh-1')
+    const postSpy = vi.spyOn(axios, 'post')
+    useAdapter(() => ({ status: 401, data: { detail: 'Bad credentials' } }))
+    await expect(api.post('/auth/login', {})).rejects.toBeTruthy()
+    expect(postSpy).not.toHaveBeenCalled()
+    expect(localStorage.getItem('apexflow_token')).toBeNull()
+    expect(localStorage.getItem('apexflow_refresh_token')).toBeNull()
+  })
+})
+
+describe('formatFileSize', () => {
+  it.each([
+    [0, '0 B'],
+    [512, '512 B'],
+    [2048, '2.0 KB'],
+    [1536 * 1024, '1.5 MB'],
+    [undefined, '0 B'],
+    [Number.NaN, '0 B'],
+  ])('formats %j bytes as %s', (bytes, expected) => {
+    expect(formatFileSize(bytes as number | undefined)).toBe(expected)
   })
 })
 

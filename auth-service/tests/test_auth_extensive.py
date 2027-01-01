@@ -1,4 +1,4 @@
-"""
+﻿"""
 Extensive Auth Service Tests
 Time/Space Complexity: All test operations O(1) time, O(1) space per test case
 
@@ -205,14 +205,15 @@ def test_password_reset_confirm_valid_flow(client: TestClient):
 # ============================================================
 
 @pytest.mark.parametrize("provider", ["google", "github", "microsoft", "invalid_provider"])
-def test_oauth_login(client: TestClient, provider):
+def test_oauth_login(client: TestClient, provider, monkeypatch):
     """Time: O(1) | Space: O(1)"""
+    for suffix in ("CLIENT_ID", "CLIENT_SECRET", "REDIRECT_URI"):
+        monkeypatch.delenv(f"OAUTH_{provider.upper()}_{suffix}", raising=False)
     response = client.post("/auth/oauth/login", json={"provider": provider, "code": "mock_code_123"})
     if provider == "invalid_provider":
         assert response.status_code == 400
     else:
-        assert response.status_code == 200
-        assert "access_token" in response.json()
+        assert response.status_code == 503
 
 
 # ============================================================
@@ -224,3 +225,4 @@ def test_health(client: TestClient):
     response = client.get("/health")
     assert response.status_code == 200
     assert response.json()["status"] == "ok"
+

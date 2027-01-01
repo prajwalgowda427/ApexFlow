@@ -50,6 +50,13 @@ export function formatDateTime(value?: string | null): string {
   })
 }
 
+export function formatFileSize(bytes?: number | null): string {
+  const value = typeof bytes === 'number' && Number.isFinite(bytes) && bytes > 0 ? bytes : 0
+  if (value < 1024) return `${value} B`
+  if (value < 1024 * 1024) return `${(value / 1024).toFixed(1)} KB`
+  return `${(value / (1024 * 1024)).toFixed(1)} MB`
+}
+
 export function initials(name?: string | null, fallback = 'U'): string {
   const clean = (name || '').trim()
   if (!clean) return fallback

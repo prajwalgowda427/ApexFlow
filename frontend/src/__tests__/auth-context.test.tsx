@@ -2,6 +2,7 @@ import React from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, fireEvent, render, screen } from '@testing-library/react'
 import { AuthProvider, useAuth } from '@/context/AuthContext'
+import api from '@/lib/api'
 
 const USER = { id: 7, email: 'ada@example.com', name: 'Ada Lovelace', role: 'ADMIN' }
 
@@ -13,6 +14,7 @@ function Probe() {
       <span data-testid="user">{user ? `${user.name}|${user.role}|${user.id}` : 'none'}</span>
       <span data-testid="token">{token ?? 'none'}</span>
       <button onClick={() => login('tok-1', USER)}>do-login</button>
+      <button onClick={() => login('tok-2', USER, 'refresh-2')}>do-login-refresh</button>
       <button onClick={() => updateUser({ name: 'Ada Byron' })}>rename</button>
       <button onClick={() => updateUser({ role: 'VIEWER' })}>demote</button>
       <button onClick={logout}>do-logout</button>
@@ -104,6 +106,20 @@ describe('login', () => {
     fireEvent.click(screen.getByText('do-login'))
     expect(screen.getByTestId('user')).toHaveTextContent('Ada Lovelace')
     expect(localStorage.getItem('apexflow_token')).toBe('tok-1')
+    expect(localStorage.getItem('apexflow_refresh_token')).toBeNull()
+  })
+
+  it('stores an optional refresh token and clears any previous one when omitted', () => {
+    localStorage.setItem('apexflow_refresh_token', 'stale-refresh')
+    render(
+      <AuthProvider>
+        <Probe />
+      </AuthProvider>,
+    )
+    fireEvent.click(screen.getByText('do-login-refresh'))
+    expect(localStorage.getItem('apexflow_refresh_token')).toBe('refresh-2')
+    fireEvent.click(screen.getByText('do-login'))
+    expect(localStorage.getItem('apexflow_refresh_token')).toBeNull()
   })
 })
 
@@ -133,6 +149,40 @@ describe('logout', () => {
     )
     fireEvent.click(screen.getByText('do-logout'))
     expect(screen.getByTestId('user')).toHaveTextContent('none')
+  })
+
+  it('revokes the refresh token on the server before clearing the local session', async () => {
+    const postSpy = vi.spyOn(api, 'post').mockResolvedValue({ data: { message: 'Logged out' } })
+    localStorage.setItem('apexflow_token', 'tok')
+    localStorage.setItem('apexflow_refresh_token', 'refresh-7')
+    localStorage.setItem('apexflow_user', JSON.stringify(USER))
+    render(
+      <AuthProvider>
+        <Probe />
+      </AuthProvider>,
+    )
+    fireEvent.click(screen.getByText('do-logout'))
+    expect(postSpy).toHaveBeenCalledWith('/auth/logout', { refresh_token: 'refresh-7' })
+    expect(localStorage.getItem('apexflow_refresh_token')).toBeNull()
+    expect(localStorage.getItem('apexflow_token')).toBeNull()
+    expect(localStorage.getItem('apexflow_user')).toBeNull()
+    postSpy.mockRestore()
+  })
+
+  it('still logs out locally when the revocation request fails', () => {
+    const postSpy = vi.spyOn(api, 'post').mockRejectedValue(new Error('offline'))
+    localStorage.setItem('apexflow_token', 'tok')
+    localStorage.setItem('apexflow_refresh_token', 'refresh-7')
+    render(
+      <AuthProvider>
+        <Probe />
+      </AuthProvider>,
+    )
+    fireEvent.click(screen.getByText('do-logout'))
+    expect(localStorage.getItem('apexflow_refresh_token')).toBeNull()
+    expect(localStorage.getItem('apexflow_token')).toBeNull()
+    expect(screen.getByTestId('user')).toHaveTextContent('none')
+    postSpy.mockRestore()
   })
 })
 

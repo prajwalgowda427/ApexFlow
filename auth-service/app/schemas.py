@@ -1,4 +1,4 @@
-from datetime import datetime
+﻿from datetime import datetime
 from typing import Literal, Optional
 
 from pydantic import BaseModel, EmailStr, Field
@@ -38,11 +38,17 @@ class UserOut(BaseModel):
 
 class Token(BaseModel):
     access_token: str
-    token_type: str
+    token_type: str = "bearer"
+    refresh_token: Optional[str] = None
+    expires_in: Optional[int] = None
 
 
 class TokenData(BaseModel):
     email: Optional[str] = None
+
+
+class RefreshRequest(BaseModel):
+    refresh_token: str = Field(..., min_length=1)
 
 
 class PasswordChange(BaseModel):
@@ -60,15 +66,38 @@ class PasswordResetConfirm(BaseModel):
 
 
 class OAuthLogin(BaseModel):
-    provider: str  # google, github, microsoft
-    code: str
+    provider: str = Field(..., min_length=1)  # google, github, microsoft
+    code: str = Field(..., min_length=1, max_length=4096)
+    redirect_uri: Optional[str] = Field(None, max_length=1000)
+
+
+class OAuthAuthUrl(BaseModel):
+    provider: str
+    authorization_url: str
+    state: str
+
+
+class AuditLogOut(BaseModel):
+    id: int
+    actor_email: Optional[str] = None
+    action: str
+    ip_address: Optional[str] = None
+    user_agent: Optional[str] = None
+    details: Optional[str] = None
+    created_at: datetime
+
+    class Config:
+        from_attributes = True
 
 
 __all__ = [
+    "AuditLogOut",
+    "OAuthAuthUrl",
     "OAuthLogin",
     "PasswordChange",
     "PasswordResetConfirm",
     "PasswordResetRequest",
+    "RefreshRequest",
     "Token",
     "TokenData",
     "UserBase",
@@ -76,3 +105,4 @@ __all__ = [
     "UserOut",
     "UserUpdate",
 ]
+

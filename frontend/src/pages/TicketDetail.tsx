@@ -6,12 +6,15 @@ import {
   ArrowLeft,
   Calendar,
   Clock,
+  Download,
   Flag,
   Folder,
   MessageCircle,
+  Paperclip,
   Send,
   Tag,
   Trash2,
+  Upload,
   User as UserIcon,
   Users,
 } from 'lucide-react'
@@ -22,6 +25,7 @@ import {
   cn,
   formatDate,
   formatDateTime,
+  formatFileSize,
   getApiError,
   initials,
   priorityMeta,
@@ -36,6 +40,16 @@ type Comment = {
   content: string
   created_at: string
   updated_at?: string | null
+}
+
+type Attachment = {
+  id: number
+  ticket_id: number
+  file_name: string
+  file_url: string
+  file_size: number
+  uploaded_by_id?: number
+  created_at?: string
 }
 
 type Ticket = {
@@ -56,6 +70,7 @@ type Ticket = {
   updated_at?: string | null
   closed_at?: string | null
   comments: Comment[]
+  attachments: Attachment[]
 }
 
 const selectClasses =
@@ -80,11 +95,20 @@ export function TicketDetail() {
   const [confirmDelete, setConfirmDelete] = useState(false)
   const [deleting, setDeleting] = useState(false)
 
+  const [attachmentError, setAttachmentError] = useState('')
+  const [uploading, setUploading] = useState(false)
+  const [downloadingId, setDownloadingId] = useState<number | null>(null)
+  const [deletingAttachmentId, setDeletingAttachmentId] = useState<number | null>(null)
+
   const loadTicket = useCallback(async () => {
     if (!id) return
     try {
       const res = await api.get(`/tickets/${id}`)
-      const data: Ticket = { ...res.data, comments: Array.isArray(res.data?.comments) ? res.data.comments : [] }
+      const data: Ticket = {
+        ...res.data,
+        comments: Array.isArray(res.data?.comments) ? res.data.comments : [],
+        attachments: Array.isArray(res.data?.attachments) ? res.data.attachments : [],
+      }
       // Older API builds do not embed comments in the ticket payload.
       if (!Array.isArray(res.data?.comments)) {
         try {
@@ -92,6 +116,15 @@ export function TicketDetail() {
           data.comments = Array.isArray(commentsRes?.data) ? commentsRes.data : []
         } catch {
           data.comments = []
+        }
+      }
+      // Older API builds do not embed attachments in the ticket payload.
+      if (!Array.isArray(res.data?.attachments)) {
+        try {
+          const attachmentsRes = await api.get(`/tickets/${id}/attachments`)
+          data.attachments = Array.isArray(attachmentsRes?.data) ? attachmentsRes.data : []
+        } catch {
+          data.attachments = []
         }
       }
       setTicket(data)
@@ -114,6 +147,7 @@ export function TicketDetail() {
     setTicket(null)
     setConfirmDelete(false)
     setActionError('')
+    setAttachmentError('')
     setCommentError('')
     loadTicket()
   }, [loadTicket])
@@ -143,8 +177,12 @@ export function TicketDetail() {
     setActionError('')
     try {
       const res = await api.put(`/tickets/${id}`, { status: newStatus })
-      const fresh: Ticket = { ...previous, ...res.data, comments: previous.comments }
-      setTicket({ ...fresh, comments: Array.isArray(res.data?.comments) ? res.data.comments : previous.comments })
+      const fresh: Ticket = { ...previous, ...res.data, comments: previous.comments, attachments: previous.attachments }
+      setTicket({
+        ...fresh,
+        comments: Array.isArray(res.data?.comments) ? res.data.comments : previous.comments,
+        attachments: Array.isArray(res.data?.attachments) ? res.data.attachments : previous.attachments,
+      })
     } catch (err) {
       setTicket(previous)
       setActionError(getApiError(err, 'Could not update the status.'))
@@ -164,6 +202,73 @@ export function TicketDetail() {
       setActionError(getApiError(err, 'Could not delete the ticket.'))
       setDeleting(false)
       setConfirmDelete(false)
+    }
+  }
+
+  const uploadAttachment = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0]
+    e.target.value = ''
+    if (!file || !id) return
+    setUploading(true)
+    setAttachmentError('')
+    try {
+      const form = new FormData()
+      form.append('file', file)
+      const res = await api.post(`/tickets/${id}/attachments/upload`, form, {
+        headers: { 'Content-Type': 'multipart/form-data' },
+      })
+      const uploaded: Attachment | undefined = res?.data
+      if (uploaded) {
+        setTicket((current) =>
+          current
+            ? { ...current, attachments: [...current.attachments.filter((a) => a.id !== uploaded.id), uploaded] }
+            : current,
+        )
+      }
+    } catch (err) {
+      setAttachmentError(getApiError(err, 'Could not upload the attachment.'))
+    } finally {
+      setUploading(false)
+    }
+  }
+
+  const downloadAttachment = async (attachment: Attachment) => {
+    setDownloadingId(attachment.id)
+    setAttachmentError('')
+    try {
+      const res = await api.get(`/tickets/attachments/${attachment.id}/download`, {
+        responseType: 'blob',
+      })
+      const blob = res.data as Blob
+      const url = URL.createObjectURL(blob)
+      const link = document.createElement('a')
+      link.href = url
+      link.download = attachment.file_name
+      document.body.appendChild(link)
+      link.click()
+      link.remove()
+      URL.revokeObjectURL(url)
+    } catch (err) {
+      setAttachmentError(getApiError(err, 'Could not download the attachment.'))
+    } finally {
+      setDownloadingId(null)
+    }
+  }
+
+  const deleteAttachment = async (attachment: Attachment) => {
+    setDeletingAttachmentId(attachment.id)
+    setAttachmentError('')
+    try {
+      await api.delete(`/tickets/attachments/${attachment.id}`)
+      setTicket((current) =>
+        current
+          ? { ...current, attachments: current.attachments.filter((a) => a.id !== attachment.id) }
+          : current,
+      )
+    } catch (err) {
+      setAttachmentError(getApiError(err, 'Could not delete the attachment.'))
+    } finally {
+      setDeletingAttachmentId(null)
     }
   }
 
@@ -503,6 +608,84 @@ export function TicketDetail() {
           </section>
 
           <section className="card p-5 sm:p-6">
+            <h2 className="mb-4 flex items-center gap-2 text-base font-bold text-af-ink">
+              <Paperclip className="h-4 w-4 text-af-primary" />
+              Attachments ({ticket.attachments?.length ?? 0})
+            </h2>
+
+            {attachmentError && (
+              <p
+                role="alert"
+                className="mb-3 flex items-start gap-2 rounded-xl border border-rose-500/25 bg-rose-500/10 px-3 py-2 text-xs text-rose-700 dark:text-rose-300"
+              >
+                <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                {attachmentError}
+              </p>
+            )}
+
+            {(ticket.attachments?.length ?? 0) === 0 ? (
+              <p className="rounded-xl border border-dashed border-af-border-strong/70 px-3 py-4 text-center text-xs text-af-muted">
+                No attachments yet.
+              </p>
+            ) : (
+              <ul className="space-y-2">
+                {(ticket.attachments || []).map((attachment) => (
+                  <li
+                    key={attachment.id}
+                    className="flex items-center justify-between gap-2 rounded-xl border border-af-border bg-af-surface-2/40 px-3 py-2.5"
+                  >
+                    <div className="min-w-0">
+                      <p className="truncate text-sm font-semibold text-af-ink" title={attachment.file_name}>
+                        {attachment.file_name}
+                      </p>
+                      <p className="text-[11px] text-af-muted">{formatFileSize(attachment.file_size)}</p>
+                    </div>
+                    <div className="flex shrink-0 items-center gap-1">
+                      <button
+                        type="button"
+                        onClick={() => downloadAttachment(attachment)}
+                        disabled={downloadingId === attachment.id}
+                        aria-label={`Download ${attachment.file_name}`}
+                        className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-af-border bg-af-surface text-af-body transition-colors hover:border-af-primary/40 hover:text-af-primary disabled:opacity-60"
+                      >
+                        <Download className="h-3.5 w-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => deleteAttachment(attachment)}
+                        disabled={deletingAttachmentId === attachment.id}
+                        aria-label={`Delete ${attachment.file_name}`}
+                        className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-rose-500/25 bg-rose-500/5 text-rose-600 transition-colors hover:bg-rose-500/10 disabled:opacity-60 dark:text-rose-300"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            )}
+
+            <label
+              htmlFor="attachment-upload"
+              className={cn(
+                'mt-4 flex cursor-pointer items-center justify-center gap-2 rounded-xl border border-dashed border-af-border-strong px-3 py-2.5 text-xs font-semibold text-af-body transition-colors hover:border-af-primary/50 hover:text-af-primary',
+                uploading && 'cursor-wait opacity-60',
+              )}
+            >
+              <Upload className="h-3.5 w-3.5" />
+              {uploading ? 'Uploading...' : 'Upload attachment'}
+            </label>
+            <input
+              id="attachment-upload"
+              type="file"
+              onChange={uploadAttachment}
+              disabled={uploading}
+              className="sr-only"
+            />
+            <p className="mt-2 text-[11px] text-af-muted">Maximum file size: 10 MB.</p>
+          </section>
+
+          <section className="card p-5 sm:p-6">
             <h2 className="mb-3 text-base font-bold text-af-ink">Current stage</h2>
             <div className="flex items-center gap-3 rounded-2xl border border-af-border bg-af-surface-2/60 p-4">
               <span className={cn('flex h-10 w-10 items-center justify-center rounded-xl ring-1', status.badge)}>
@@ -543,7 +726,7 @@ export function TicketDetail() {
               Delete ticket #{ticket.id}?
             </h2>
             <p className="mt-2 text-sm leading-relaxed text-af-body">
-              This permanently removes “{ticket.title}” and its comments. This action cannot be undone.
+              This permanently removes “{ticket.title}”, its comments and attachments. This action cannot be undone.
             </p>
             <div className="mt-6 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
               <button

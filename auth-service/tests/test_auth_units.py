@@ -1,4 +1,4 @@
-"""Unit tests for the auth-service helpers (hashing, JWT, dependencies, roles)."""
+﻿"""Unit tests for the auth-service helpers (hashing, JWT, dependencies, roles)."""
 
 import base64
 import json
@@ -113,7 +113,7 @@ def test_get_current_user_decodes_valid_token(db_session):
     assert current.id == user.id
 
 
-def test_get_current_user_ignores_uid_claim_for_lookup(db_session):
+def test_get_current_user_rejects_uid_not_matching_user(db_session):
     user = User(
         email="uid@example.com",
         name="Uid",
@@ -122,8 +122,10 @@ def test_get_current_user_ignores_uid_claim_for_lookup(db_session):
     db_session.add(user)
     db_session.commit()
     token = create_access_token({"sub": "uid@example.com", "uid": 999999})
-    current = get_current_user(token=token, db=db_session)
-    assert current.email == "uid@example.com"
+    with pytest.raises(HTTPException) as exc:
+        get_current_user(token=token, db=db_session)
+    assert exc.value.status_code == 401
+    assert exc.value.detail == "Could not validate credentials"
 
 
 def test_get_current_user_rejects_unknown_subject(db_session):
@@ -247,3 +249,4 @@ def test_schema_validation_min_max_password():
 def test_token_data_model_defaults_to_none():
     assert TokenData().email is None
     assert TokenData(email="a@example.com").email == "a@example.com"
+

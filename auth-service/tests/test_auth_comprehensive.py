@@ -1,4 +1,4 @@
-"""
+﻿"""
 Comprehensive Auth Tests - Hundreds of edge cases
 Time: O(1) per test | Space: O(1) per test
 
@@ -346,10 +346,11 @@ def test_password_reset_confirm_invalid_token(client: TestClient):
 # ============================================================
 
 @pytest.mark.parametrize("provider", ["google", "github", "microsoft"])
-def test_oauth_valid_providers(client: TestClient, provider):
+def test_oauth_valid_providers_unconfigured_returns_503(client: TestClient, provider, monkeypatch):
+    for suffix in ("CLIENT_ID", "CLIENT_SECRET", "REDIRECT_URI"):
+        monkeypatch.delenv(f"OAUTH_{provider.upper()}_{suffix}", raising=False)
     response = client.post("/auth/oauth/login", json={"provider": provider, "code": "mock_code"})
-    assert response.status_code == 200
-    assert "access_token" in response.json()
+    assert response.status_code == 503
 
 
 def test_oauth_invalid_provider(client: TestClient):
@@ -387,3 +388,4 @@ def test_health(client: TestClient):
     response = client.get("/health")
     assert response.status_code == 200
     assert response.json()["status"] == "ok"
+

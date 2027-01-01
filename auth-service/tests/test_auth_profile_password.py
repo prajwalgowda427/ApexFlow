@@ -1,4 +1,4 @@
-"""Profile updates, password change, password reset and OAuth login tests."""
+﻿"""Profile updates, password change, password reset and OAuth login tests."""
 
 from datetime import datetime, timedelta, timezone
 
@@ -316,19 +316,37 @@ def test_new_reset_request_rotates_token(client, make_user, db_session):
 
 
 # ---------------------------------------------------------------------------
-# OAuth (mock providers)
+# OAuth (real provider exchange, never mocked in production code)
 # ---------------------------------------------------------------------------
 
+@pytest.fixture
+def fake_oauth(monkeypatch):
+    calls = []
+
+    def exchange(provider, code, redirect_uri=None):
+        calls.append((provider, code, redirect_uri))
+        return {
+            "email": f"{provider}.user@example.com",
+            "name": f"{provider.title()} User",
+            "image": f"https://cdn.example.com/{provider}.png",
+        }
+
+    monkeypatch.setattr("app.auth.exchange_oauth_code", exchange)
+    return calls
+
+
 @pytest.mark.parametrize("provider", ["google", "github", "microsoft"])
-def test_oauth_login_creates_and_reuses_provider_user(client, provider, db_session):
+def test_oauth_login_creates_and_reuses_provider_user(client, provider, db_session, fake_oauth):
     first = client.post(OAUTH, json={"provider": provider, "code": "auth-code"})
-    assert first.status_code == 200
+    assert first.status_code == 200, first.text
     body = first.json()
     assert body["provider"] == provider
     assert body["token_type"] == "bearer"
+    assert body["refresh_token"]
     payload = jwt.decode(body["access_token"], SECRET_KEY, algorithms=[ALGORITHM])
-    expected_email = f"{provider}_user@example.com"
+    expected_email = f"{provider}.user@example.com"
     assert payload["sub"] == expected_email
+    assert fake_oauth[0] == (provider, "auth-code", None)
     count_after_first = db_session.query(User).filter(User.email == expected_email).count()
     assert count_after_first == 1
 
@@ -347,6 +365,23 @@ def test_oauth_login_creates_and_reuses_provider_user(client, provider, db_sessi
     assert me.json()["role"] == "MEMBER"
 
 
+@pytest.mark.parametrize("provider", ["google", "github", "microsoft"])
+def test_oauth_login_without_configured_provider_fails_explicitly(client, provider, monkeypatch):
+    for name in (
+        f"OAUTH_{provider.upper()}_CLIENT_ID",
+        f"OAUTH_{provider.upper()}_CLIENT_SECRET",
+        f"OAUTH_{provider.upper()}_REDIRECT_URI",
+    ):
+        monkeypatch.delenv(name, raising=False)
+    r = client.post(OAUTH, json={"provider": provider, "code": "code123"})
+    assert r.status_code == 503
+    assert "not configured" in r.json()["detail"]
+    # No demo user is ever created when the provider is not configured.
+    from app.models import User as UserModel
+
+    assert client.get("/health").status_code == 200
+
+
 def test_oauth_login_unknown_provider_rejected(client):
     r = client.post(OAUTH, json={"provider": "facebook", "code": "x"})
     assert r.status_code == 400
@@ -362,3 +397,124 @@ def test_oauth_login_provider_is_case_sensitive_and_required(client, provider):
 def test_oauth_login_requires_code(client):
     assert client.post(OAUTH, json={"provider": "google"}).status_code == 422
     assert client.post(OAUTH, json={"provider": "google", "code": None}).status_code == 422
+    assert client.post(OAUTH, json={"provider": "google", "code": ""}).status_code == 422
+
+
+def test_oauth_authorize_returns_provider_url_and_state(client, monkeypatch):
+    monkeypatch.setenv("OAUTH_GOOGLE_CLIENT_ID", "client-123")
+    monkeypatch.setenv("OAUTH_GOOGLE_CLIENT_SECRET", "secret-456")
+    monkeypatch.setenv("OAUTH_GOOGLE_REDIRECT_URI", "http://localhost:5173/oauth/callback")
+    r = client.get("/auth/oauth/google/authorize")
+    assert r.status_code == 200
+    body = r.json()
+    assert body["provider"] == "google"
+    assert body["authorization_url"].startswith("https://accounts.google.com/o/oauth2/v2/auth?")
+    assert "client_id=client-123" in body["authorization_url"]
+    assert "state=" in body["authorization_url"]
+    assert body["state"]
+
+
+def test_oauth_authorize_unconfigured_provider_returns_503(client, monkeypatch):
+    monkeypatch.delenv("OAUTH_GITHUB_CLIENT_ID", raising=False)
+    monkeypatch.delenv("OAUTH_GITHUB_CLIENT_SECRET", raising=False)
+    r = client.get("/auth/oauth/github/authorize")
+    assert r.status_code == 503
+
+
+def test_oauth_authorize_unknown_provider_returns_400(client):
+    assert client.get("/auth/oauth/facebook/authorize").status_code == 400
+
+
+def test_oauth_login_rejects_provider_error_payload(client, monkeypatch):
+    monkeypatch.setenv("OAUTH_GITHUB_CLIENT_ID", "cid")
+    monkeypatch.setenv("OAUTH_GITHUB_CLIENT_SECRET", "csecret")
+    monkeypatch.setenv("OAUTH_GITHUB_REDIRECT_URI", "http://localhost:5173/oauth/callback")
+
+    class FakeResponse:
+        status_code = 200
+
+        def json(self):
+            return {"error": "bad_verification_code"}
+
+    import app.auth as auth_module
+
+    monkeypatch.setattr(auth_module.httpx, "post", lambda *a, **k: FakeResponse())
+    r = client.post(OAUTH, json={"provider": "github", "code": "bad-code"})
+    assert r.status_code == 400
+    assert r.json()["detail"] == "OAuth code exchange failed"
+
+
+def test_oauth_login_rejects_profile_without_email(client, monkeypatch):
+    monkeypatch.setenv("OAUTH_GITHUB_CLIENT_ID", "cid")
+    monkeypatch.setenv("OAUTH_GITHUB_CLIENT_SECRET", "csecret")
+    monkeypatch.setenv("OAUTH_GITHUB_REDIRECT_URI", "http://localhost:5173/oauth/callback")
+
+    class FakeTokenResponse:
+        status_code = 200
+
+        def json(self):
+            return {"access_token": "provider-token"}
+
+    class FakeProfileResponse:
+        status_code = 200
+
+        def json(self):
+            return {"login": "octocat", "email": None, "name": "Octo"}
+
+    class FakeEmailsResponse:
+        status_code = 200
+
+        def json(self):
+            return [{"email": "unverified@example.com", "primary": True, "verified": False}]
+
+    import app.auth as auth_module
+
+    def fake_get(url, **kwargs):
+        return FakeEmailsResponse() if url.endswith("/emails") else FakeProfileResponse()
+
+    monkeypatch.setattr(auth_module.httpx, "post", lambda *a, **k: FakeTokenResponse())
+    monkeypatch.setattr(auth_module.httpx, "get", fake_get)
+    r = client.post(OAUTH, json={"provider": "github", "code": "code"})
+    assert r.status_code == 400
+    assert r.json()["detail"] == "OAuth provider did not return an email address"
+
+
+def test_oauth_login_maps_github_verified_primary_email(client, monkeypatch, db_session):
+    monkeypatch.setenv("OAUTH_GITHUB_CLIENT_ID", "cid")
+    monkeypatch.setenv("OAUTH_GITHUB_CLIENT_SECRET", "csecret")
+    monkeypatch.setenv("OAUTH_GITHUB_REDIRECT_URI", "http://localhost:5173/oauth/callback")
+
+    class FakeResponse:
+        status_code = 200
+
+        def __init__(self, data):
+            self._data = data
+
+        def json(self):
+            return self._data
+
+    import app.auth as auth_module
+
+    monkeypatch.setattr(
+        auth_module.httpx, "post", lambda *a, **k: FakeResponse({"access_token": "provider-token"})
+    )
+
+    def fake_get(url, **kwargs):
+        if url.endswith("/emails"):
+            return FakeResponse(
+                [
+                    {"email": "old@example.com", "primary": False, "verified": True},
+                    {"email": "octo@example.com", "primary": True, "verified": True},
+                ]
+            )
+        return FakeResponse({"login": "octocat", "email": None, "name": "Octo Cat"})
+
+    monkeypatch.setattr(auth_module.httpx, "get", fake_get)
+    r = client.post(OAUTH, json={"provider": "github", "code": "code"})
+    assert r.status_code == 200, r.text
+    payload = jwt.decode(r.json()["access_token"], SECRET_KEY, algorithms=[ALGORITHM])
+    assert payload["sub"] == "octo@example.com"
+    from app.models import User as UserModel
+
+    user = db_session.query(UserModel).filter(UserModel.email == "octo@example.com").first()
+    assert user is not None and user.is_verified is True

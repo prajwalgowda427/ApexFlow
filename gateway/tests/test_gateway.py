@@ -1,4 +1,4 @@
-"""Gateway tests: routing, header hygiene, errors, CORS, Redis caching and
+﻿"""Gateway tests: routing, header hygiene, errors, CORS, Redis caching and
 cache versioning.
 
 The gateway is the only public entry point to the backend, so these tests pin
@@ -57,8 +57,10 @@ def test_service_registry_maps_singular_and_plural_segments():
         "auth",
         "ticket",
         "tickets",
+        "comments",
         "project",
         "projects",
+        "sprints",
         "notification",
         "notifications",
     }
@@ -72,6 +74,10 @@ def test_service_registry_maps_singular_and_plural_segments():
     assert SERVICES["auth"]["prefix"] == "auth"
     assert SERVICES["tickets"]["prefix"] == "tickets"
     assert SERVICES["projects"]["prefix"] == "projects"
+    assert SERVICES["sprints"]["url"] == SERVICES["projects"]["url"]
+    assert SERVICES["sprints"]["prefix"] == "sprints"
+    assert SERVICES["comments"]["url"] == SERVICES["tickets"]["url"]
+    assert SERVICES["comments"]["prefix"] == "comments"
     assert SERVICES["notifications"]["prefix"] == "notifications"
 
 
@@ -95,12 +101,17 @@ def test_unknown_service_returns_404_without_calling_upstream(gateway):
     assert gateway.upstream.requests == []
 
 
-def test_sprints_are_not_exposed_through_gateway_known_gap(gateway):
-    """project-service serves /sprints, but the gateway has no 'sprints' route."""
+def test_sprints_are_exposed_through_gateway(gateway):
     r = gateway.client.get("/sprints/?project_id=1")
-    assert r.status_code == 404
-    assert r.json() == {"detail": "Unknown service"}
-    assert gateway.upstream.requests == []
+    assert r.status_code == 200
+    assert gateway.upstream.urls == [f"{PROJECT_URL}/sprints/?project_id=1"]
+
+
+def test_comments_are_exposed_through_gateway(gateway):
+    r = gateway.client.put("/comments/7", json={"content": "edited"})
+    assert r.status_code == 200
+    assert gateway.upstream.urls == [f"{TICKET_URL}/comments/7"]
+    assert gateway.upstream.requests[0].method == "PUT"
 
 
 def test_service_segment_without_trailing_path_redirects_to_slash(gateway):
@@ -133,6 +144,9 @@ def test_health_is_not_shadowed_by_the_proxy_route(gateway):
         ("/tickets/42", f"{TICKET_URL}/tickets/42"),
         ("/tickets/42/comments", f"{TICKET_URL}/tickets/42/comments"),
         ("/tickets/comments/7", f"{TICKET_URL}/tickets/comments/7"),
+        ("/comments/7", f"{TICKET_URL}/comments/7"),
+        ("/sprints/", f"{PROJECT_URL}/sprints/"),
+        ("/sprints/?project_id=1", f"{PROJECT_URL}/sprints/?project_id=1"),
         ("/project/", f"{PROJECT_URL}/projects/"),
         ("/projects/", f"{PROJECT_URL}/projects/"),
         ("/projects/3/members", f"{PROJECT_URL}/projects/3/members"),
@@ -444,23 +458,91 @@ def test_cached_entry_is_stored_with_ttl(gateway):
 
 
 def test_cache_ttl_is_at_least_one_second_when_configured_to_zero(gateway, monkeypatch):
-    # CACHE_TTL_SECONDS=0 disables caching entirely (no redis reads/writes).
+    # CACHE_TTL_SECONDS=0 disables response caching (rate limiting still runs).
     monkeypatch.setattr(main, "CACHE_TTL_SECONDS", 0)
     first = gateway.client.get("/tickets/")
     second = gateway.client.get("/tickets/")
     assert "x-cache" not in first.headers
     assert "x-cache" not in second.headers
     assert len(gateway.upstream.requests) == 2
-    assert gateway.redis.ttls == {}
+    assert not [k for k in gateway.redis.ttls if k.startswith("apexflow:cache:")]
 
+
+# ---------------------------------------------------------------------------
+# Rate limiting
+# ---------------------------------------------------------------------------
+
+def test_rate_limit_returns_429_and_stops_calling_upstream(gateway, monkeypatch):
+    monkeypatch.setattr(main, "RATE_LIMIT_PER_MINUTE", 2)
+    monkeypatch.setattr(main, "CACHE_TTL_SECONDS", 0)
+    assert gateway.client.get("/tickets/").status_code == 200
+    assert gateway.client.get("/tickets/").status_code == 200
+    r = gateway.client.get("/tickets/")
+    assert r.status_code == 429
+    assert r.json() == {"detail": "Too many requests"}
+    assert r.headers["retry-after"] == "60"
+    assert len(gateway.upstream.requests) == 2
+
+
+def test_auth_routes_use_a_separate_rate_limit_bucket(gateway, monkeypatch):
+    monkeypatch.setattr(main, "RATE_LIMIT_PER_MINUTE", 10)
+    monkeypatch.setattr(main, "AUTH_RATE_LIMIT_PER_MINUTE", 1)
+    assert gateway.client.post("/auth/login", json={}).status_code == 200
+    assert gateway.client.post("/auth/login", json={}).status_code == 429
+    assert gateway.client.get("/tickets/").status_code == 200
+
+
+def test_rate_limit_zero_disables_limiting(gateway, monkeypatch):
+    monkeypatch.setattr(main, "RATE_LIMIT_PER_MINUTE", 0)
+    gateway.upstream.handler = lambda request: httpx.Response(204)
+    for _ in range(5):
+        assert gateway.client.get("/tickets/").status_code == 204
+    assert len(gateway.upstream.requests) == 5
+
+
+def test_rate_limit_falls_back_to_memory_when_redis_fails(gateway, monkeypatch):
+    monkeypatch.setattr(main, "RATE_LIMIT_PER_MINUTE", 2)
+    monkeypatch.setattr(main, "_MEMORY_RATE_WINDOWS", {})
+    gateway.redis.fail_incr = True
+    assert gateway.client.get("/tickets/").status_code == 200
+    assert gateway.client.get("/tickets/").status_code == 200
+    assert gateway.client.get("/tickets/").status_code == 429
+
+
+def test_rate_limit_uses_forwarded_for_client_ip(gateway, monkeypatch):
+    monkeypatch.setattr(main, "RATE_LIMIT_PER_MINUTE", 1)
+    first = gateway.client.get("/tickets/", headers={"X-Forwarded-For": "203.0.113.1, 10.0.0.1"})
+    second = gateway.client.get("/tickets/", headers={"X-Forwarded-For": "203.0.113.1"})
+    other = gateway.client.get("/tickets/", headers={"X-Forwarded-For": "203.0.113.2"})
+    regular = gateway.client.get("/tickets/")
+    assert first.status_code == 200
+    assert second.status_code == 429
+    assert other.status_code == 200
+    assert regular.status_code == 200
+
+
+def test_rate_limit_is_redis_backed_with_ttl(gateway, monkeypatch):
+    monkeypatch.setattr(main, "RATE_LIMIT_PER_MINUTE", 5)
+    gateway.client.get("/tickets/")
+    keys = [k for k in gateway.redis.data if k.startswith("apexflow:ratelimit:api:")]
+    assert len(keys) == 1
+    assert gateway.redis.data[keys[0]] == "1"
+    assert gateway.redis.ttls[keys[0]] == 60
+
+
+def test_unknown_service_is_not_rate_limited(gateway, monkeypatch):
+    monkeypatch.setattr(main, "RATE_LIMIT_PER_MINUTE", 1)
+    assert gateway.client.get("/unknown/x").status_code == 404
+    assert gateway.client.get("/unknown/x").status_code == 404
+    assert not [k for k in gateway.redis.data if k.startswith("apexflow:ratelimit:")]
 
 def test_cache_uses_shortest_ttl_of_one_second(gateway, monkeypatch):
     monkeypatch.setattr(main, "CACHE_TTL_SECONDS", 0.01)
     # The gateway only enables caching when CACHE_TTL_SECONDS > 0; a value
     # below one second is still passed through max(1, ttl) to Redis.
     gateway.client.get("/tickets/")
-    ttl = next(iter(gateway.redis.ttls.values()), None)
-    assert ttl == 1
+    cache_ttls = [v for k, v in gateway.redis.ttls.items() if k.startswith("apexflow:cache:")]
+    assert cache_ttls == [1]
 
 
 def test_cache_isolated_per_authorization_token(gateway):
@@ -814,3 +896,6 @@ def test_redis_helpers_success_paths():
     assert asyncio.run(main._redis_version(redis, "tickets")) == 1
     assert redis.ttls["k"] == 30
     assert redis.ttls["apexflow:version:tickets"] == 24 * 60 * 60
+
+
+

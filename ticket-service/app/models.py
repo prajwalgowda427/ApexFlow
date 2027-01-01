@@ -1,4 +1,4 @@
-from sqlalchemy import Column, Integer, String, DateTime, ForeignKey, Text, Boolean, Index
+﻿from sqlalchemy import Column, Integer, String, DateTime, ForeignKey, Text, Boolean, Index
 from sqlalchemy.orm import relationship
 from sqlalchemy.sql import func
 from app.database import Base
@@ -31,6 +31,7 @@ class Ticket(Base):
     )
 
     comments = relationship("Comment", back_populates="ticket", cascade="all, delete-orphan")
+    attachments = relationship("TicketAttachment", back_populates="ticket", cascade="all, delete-orphan")
 
     # Time Complexity: O(1) field access
     # Space Complexity: O(1) per instance
@@ -63,7 +64,7 @@ class TicketAttachment(Base):
     uploaded_by_id = Column(Integer, nullable=False)
     created_at = Column(DateTime(timezone=True), server_default=func.now())
 
-    ticket = relationship("Ticket")
+    ticket = relationship("Ticket", back_populates="attachments")
 
     # Time Complexity: O(1) field access
     # Space Complexity: O(1) per instance

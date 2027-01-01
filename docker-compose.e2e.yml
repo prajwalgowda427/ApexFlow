@@ -1,0 +1,45 @@
+# Playwright browser E2E overlay.
+#
+# Usage:
+#   docker compose -f docker-compose.yml -f docker-compose.e2e.yml --profile e2e up -d
+#   docker compose -f docker-compose.yml -f docker-compose.e2e.yml --profile e2e run --rm e2e
+#
+# The e2e runner shares the gateway container's network namespace, so the
+# frontend's default VITE_API_URL (http://localhost:8000) reaches the gateway
+# from inside the browser container. The browser loads the app at
+# http://frontend:5173, which is added to the gateway CORS allow-list here.
+services:
+  gateway:
+    environment:
+      CORS_ORIGINS: http://localhost:5173,http://127.0.0.1:5173,http://localhost:3000,http://frontend:5173
+      # The whole E2E suite shares one container IP; keep it well above the
+      # production auth budget so a full run cannot trip the limiter.
+      RATE_LIMIT_PER_MINUTE: "5000"
+      AUTH_RATE_LIMIT_PER_MINUTE: "1000"
+
+  frontend:
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://127.0.0.1:5173/"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+      start_period: 10s
+
+  e2e:
+    profiles: ["e2e"]
+    build:
+      context: ./e2e
+    network_mode: "service:gateway"
+    environment:
+      E2E_BASE_URL: http://frontend:5173
+      E2E_API_URL: http://localhost:8000
+      CI: "1"
+    volumes:
+      - ./e2e/tests:/e2e/tests:ro
+      - ./e2e/test-results:/e2e/test-results
+    depends_on:
+      gateway:
+        condition: service_healthy
+      frontend:
+        condition: service_healthy
+    restart: "no"

@@ -1,4 +1,4 @@
-"""JWT verification behaviour of ticket-service (claims-only, no user lookup)."""
+﻿"""JWT verification behaviour of ticket-service (strict claim validation)."""
 
 import base64
 import json
@@ -46,7 +46,10 @@ def _valid_claims(uid=None, email="jwt@example.com", ttl_minutes=30):
         ("PUT", "/comments/1"),
         ("DELETE", "/comments/1"),
         ("POST", "/tickets/1/attachments"),
+        ("POST", "/tickets/1/attachments/upload"),
         ("GET", "/tickets/1/attachments"),
+        ("GET", "/tickets/attachments/1/download"),
+        ("DELETE", "/tickets/attachments/1"),
         ("PUT", "/tickets/comments/1"),
         ("DELETE", "/tickets/comments/1"),
     ],
@@ -76,15 +79,15 @@ def test_valid_token_is_accepted(raw_client):
     assert r.json() == []
 
 
-def test_token_without_uid_falls_back_to_user_id_1(raw_client):
+def test_token_without_uid_is_rejected(raw_client):
     token = _token(_valid_claims(uid=None))
     r = raw_client.post(
         "/tickets/",
         headers=_bearer(token),
         json={"title": "No uid", "project_id": 1},
     )
-    assert r.status_code == 200
-    assert r.json()["reporter_id"] == 1
+    assert r.status_code == 401
+    assert r.json()["detail"] == "Could not validate credentials"
 
 
 def test_token_uid_is_used_as_caller_id(raw_client):
@@ -98,8 +101,8 @@ def test_token_uid_is_used_as_caller_id(raw_client):
     assert r.json()["reporter_id"] == 42
 
 
-def test_token_for_unknown_user_is_still_accepted_known_limitation(raw_client):
-    """No users table / is_active check: any signed token with a subject works."""
+def test_token_for_unknown_user_is_accepted_as_claims_only(raw_client):
+    """ticket-service has no users table; a validly signed uid is trusted."""
     token = _token(_valid_claims(uid=98765, email="ghost@example.com"))
     r = raw_client.post(
         "/tickets/",
@@ -138,19 +141,27 @@ def test_token_without_sub_rejected(raw_client):
     assert r.status_code == 401
 
 
-def test_token_with_empty_sub_is_accepted_known_limitation(raw_client):
-    # Only ``sub is None`` is rejected; an empty string is a valid subject for
-    # this claims-only dependency.
+def test_token_with_empty_sub_is_rejected(raw_client):
     claims = {"sub": "", "uid": 1, "exp": datetime.now(timezone.utc) + timedelta(minutes=5)}
     r = raw_client.get("/tickets/", headers=_bearer(_token(claims)))
-    assert r.status_code == 200
+    assert r.status_code == 401
 
 
-def test_unexpired_token_without_exp_is_accepted_by_library(raw_client):
-    """python-jose only verifies exp when present; tokens are always minted with exp."""
+def test_token_with_whitespace_sub_is_rejected(raw_client):
+    claims = {"sub": "   ", "uid": 1, "exp": datetime.now(timezone.utc) + timedelta(minutes=5)}
+    assert raw_client.get("/tickets/", headers=_bearer(_token(claims))).status_code == 401
+
+
+@pytest.mark.parametrize("uid", [0, -1, "1", 1.5, True])
+def test_token_with_invalid_uid_is_rejected(raw_client, uid):
+    claims = {"sub": "baduid@example.com", "uid": uid, "exp": datetime.now(timezone.utc) + timedelta(minutes=5)}
+    assert raw_client.get("/tickets/", headers=_bearer(_token(claims))).status_code == 401
+
+
+def test_token_without_exp_is_rejected(raw_client):
     token = _token({"sub": "noexp@example.com", "uid": 1})
     r = raw_client.get("/tickets/", headers=_bearer(token))
-    assert r.status_code == 200
+    assert r.status_code == 401
 
 
 def test_health_endpoint_does_not_require_auth(raw_client):
@@ -159,14 +170,16 @@ def test_health_endpoint_does_not_require_auth(raw_client):
     assert r.json() == {"service": "ticket", "status": "ok"}
 
 
-def test_prefixed_health_path_requires_auth(raw_client):
-    assert raw_client.get("/tickets/health").status_code == 401
+def test_prefixed_health_path_is_public(raw_client):
+    r = raw_client.get("/tickets/health")
+    assert r.status_code == 200
+    assert r.json() == {"service": "ticket", "status": "ok"}
 
 
-def test_prefixed_health_path_is_shadowed_by_ticket_id_route(client):
-    # GET /tickets/health is matched by GET /tickets/{ticket_id}, so with a
-    # valid identity the path parameter validation fails (422) - the health
-    # handler behind the same path is unreachable.
+def test_prefixed_health_path_is_not_shadowed_by_ticket_id_route(client):
+    # The static health route is declared before GET /tickets/{ticket_id}, so
+    # the dynamic route cannot capture "health" as a ticket id.
     r = client.get("/tickets/health")
-    assert r.status_code == 422
-    assert r.json()["detail"][0]["loc"] == ["path", "ticket_id"]
+    assert r.status_code == 200
+    assert r.json() == {"service": "ticket", "status": "ok"}
+

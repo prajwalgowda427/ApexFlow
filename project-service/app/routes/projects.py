@@ -1,4 +1,4 @@
-from typing import List
+﻿from typing import List
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.orm import Session
@@ -15,6 +15,15 @@ from app.schemas import (
 )
 
 router = APIRouter()
+
+
+# Declared before the /{project_id} routes so GET /projects/health is a public
+# health check rather than being captured as an invalid project id.
+@router.get("/health")
+def health():
+    # Time Complexity: O(1)
+    # Space Complexity: O(1)
+    return {"service": "project", "status": "ok"}
 
 
 def get_project_or_404(db: Session, project_id: int) -> Project:
@@ -97,6 +106,21 @@ def list_projects(
         .limit(limit)
         .all()
     )
+
+
+@router.get("/memberships/me", response_model=List[int])
+def list_my_project_ids(
+    db: Session = Depends(get_db),
+    current_user: dict = Depends(get_current_active_user),
+):
+    # Time Complexity: O(M) where M = user's memberships
+    # Space Complexity: O(M)
+    rows = (
+        db.query(ProjectMember.project_id)
+        .filter(ProjectMember.user_id == current_user["id"])
+        .all()
+    )
+    return [row[0] for row in rows]
 
 
 @router.get("/{project_id}", response_model=ProjectOut)
@@ -198,9 +222,3 @@ def list_project_members(
         .all()
     )
 
-
-@router.get("/health")
-def health():
-    # Time Complexity: O(1)
-    # Space Complexity: O(1)
-    return {"service": "project", "status": "ok"}

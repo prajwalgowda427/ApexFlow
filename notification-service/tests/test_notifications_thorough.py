@@ -1,7 +1,7 @@
-"""Thorough tests for the notification-service API.
+﻿"""Thorough tests for the notification-service API.
 
 Covers validation, listing/filtering/pagination, read state transitions, unread
-counts, CORS behaviour and the (known, documented) absence of authentication.
+counts, CORS behaviour, authentication/ownership and preferences.
 """
 
 from datetime import datetime, timedelta, timezone
@@ -55,6 +55,7 @@ def test_openapi_lists_notification_routes(client):
         f"{BASE}/{{notification_id}}/unread",
         f"{BASE}/{{user_id}}/unread-count",
         f"{BASE}/health",
+        f"{BASE}/preferences",
     ]:
         assert expected in paths, expected
 
@@ -85,7 +86,8 @@ def test_create_ignores_client_supplied_id_and_read_state(client):
     assert body["is_read"] is False
 
 
-def test_create_persists_row(client, db_session):
+def test_create_persists_row(client, db_session, actor):
+    actor["id"] = 7
     body = create_ok(client, user_id=7, title="Persisted")
     db_session.expire_all()
     row = db_session.query(Notification).filter(Notification.id == body["id"]).first()
@@ -96,9 +98,9 @@ def test_create_persists_row(client, db_session):
 
 
 def test_create_accepts_unicode_title_and_message(client):
-    body = create_ok(client, title="Tïckêt — ünïcode", message="Détails ✓")
-    assert body["title"] == "Tïckêt — ünïcode"
-    assert body["message"] == "Détails ✓"
+    body = create_ok(client, title="TÃ¯ckÃªt â€” Ã¼nÃ¯code", message="DÃ©tails âœ“")
+    assert body["title"] == "TÃ¯ckÃªt â€” Ã¼nÃ¯code"
+    assert body["message"] == "DÃ©tails âœ“"
 
 
 @pytest.mark.parametrize("field", ["user_id", "title"])
@@ -160,19 +162,23 @@ def test_list_requires_user_id(client):
     assert client.get(f"{BASE}/?user_id=abc").status_code == 422
 
 
-def test_list_only_returns_matching_user(client):
+def test_list_only_returns_matching_user(client, db_session):
     mine = create_ok(client, user_id=1, title="Mine")
-    create_ok(client, user_id=2, title="Theirs")
+    db_session.add(Notification(user_id=2, title="Theirs", is_read=False))
+    db_session.commit()
     r = client.get(f"{BASE}/?user_id=1")
     assert r.status_code == 200
     assert [n["id"] for n in r.json()] == [mine["id"]]
+    # Reading somebody else's notifications is forbidden.
+    assert client.get(f"{BASE}/?user_id=2").status_code == 403
 
 
-def test_list_empty_for_unknown_user(client):
-    assert client.get(f"{BASE}/?user_id=999").json() == []
+def test_list_empty_for_new_user(client):
+    assert client.get(f"{BASE}/?user_id=1").json() == []
 
 
-def test_list_orders_newest_first(client, db_session):
+def test_list_orders_newest_first(client, db_session, actor):
+    actor["id"] = 5
     base = datetime(2026, 1, 1, 12, 0, 0)
     rows = []
     for idx, offset_hours in enumerate([0, 1, 2]):
@@ -302,26 +308,32 @@ def test_mark_invalid_id_returns_422(client, action):
 
 
 def test_unread_count_zero_for_new_user(client):
-    r = client.get(f"{BASE}/123/unread-count")
+    r = client.get(f"{BASE}/1/unread-count")
     assert r.status_code == 200
-    assert r.json() == {"user_id": 123, "unread_count": 0}
+    assert r.json() == {"user_id": 1, "unread_count": 0}
+    assert client.get(f"{BASE}/123/unread-count").status_code == 403
 
 
-def test_unread_count_counts_only_users_unread(client):
+def test_unread_count_counts_only_users_unread(client, actor, db_session):
     first = create_ok(client, user_id=1)
     create_ok(client, user_id=1, title="Second")
     read = create_ok(client, user_id=1, title="Third")
-    create_ok(client, user_id=2, title="Other user")
+    db_session.add(Notification(user_id=2, title="Other user", is_read=False))
+    db_session.commit()
     client.put(f"{BASE}/{read['id']}/read")
 
     assert client.get(f"{BASE}/1/unread-count").json() == {"user_id": 1, "unread_count": 2}
+    assert client.get(f"{BASE}/2/unread-count").status_code == 403
+    actor["id"] = 2
     assert client.get(f"{BASE}/2/unread-count").json() == {"user_id": 2, "unread_count": 1}
+    actor["id"] = 1
 
     client.put(f"{BASE}/{first['id']}/read")
     assert client.get(f"{BASE}/1/unread-count").json() == {"user_id": 1, "unread_count": 1}
 
 
-def test_unread_count_reflects_unread_transition(client):
+def test_unread_count_reflects_unread_transition(client, actor):
+    actor["id"] = 3
     created = create_ok(client, user_id=3)
     before = client.get(f"{BASE}/3/unread-count").json()["unread_count"]
     client.put(f"{BASE}/{created['id']}/read")
@@ -357,32 +369,145 @@ def test_root_without_slash_redirects(client):
 
 
 # ---------------------------------------------------------------------------
-# Security characterization (known limitations, documented in the SRS)
+# Security: authentication and per-user ownership
+# ---------------------------------------------------------------------------
+
+import base64 as _base64
+import hashlib as _hashlib
+import hmac as _hmac
+import json as _json
+import time as _time
+from datetime import timedelta
+
+from jose import jwt as _jwt
+
+from app.auth import ALGORITHM as _ALG, SECRET_KEY as _KEY
+
+
+def _make_token(uid=1, email="user1@test.com", secret=_KEY, exp_delta=timedelta(minutes=30), **extra):
+    claims = {"sub": email, "uid": uid, "exp": datetime.now(timezone.utc) + exp_delta}
+    claims.update(extra)
+    return _jwt.encode(claims, secret, algorithm=_ALG)
+
+
+def _bearer(token):
+    return {"Authorization": f"Bearer {token}"}
+
+
+@pytest.mark.parametrize(
+    "method,path",
+    [
+        ("POST", f"{BASE}/"),
+        ("GET", f"{BASE}/?user_id=1"),
+        ("GET", f"{BASE}/preferences"),
+        ("PUT", f"{BASE}/preferences"),
+        ("PUT", f"{BASE}/1/read"),
+        ("PUT", f"{BASE}/1/unread"),
+        ("GET", f"{BASE}/1/unread-count"),
+    ],
+)
+def test_all_routes_require_authentication(raw_client, method, path):
+    r = raw_client.request(method, path)
+    assert r.status_code == 401
+    assert r.headers.get("www-authenticate") == "Bearer"
+
+
+def test_garbage_authorization_header_is_rejected(raw_client):
+    r = raw_client.get(f"{BASE}/?user_id=1", headers={"Authorization": "Bearer not-a-real-token"})
+    assert r.status_code == 401
+
+
+def test_expired_and_wrong_secret_tokens_are_rejected(raw_client):
+    expired = _make_token(exp_delta=timedelta(minutes=-5))
+    wrong = _make_token(secret="not-the-secret")
+    assert raw_client.get(f"{BASE}/?user_id=1", headers=_bearer(expired)).status_code == 401
+    assert raw_client.get(f"{BASE}/?user_id=1", headers=_bearer(wrong)).status_code == 401
+
+
+def test_token_missing_uid_or_with_invalid_uid_is_rejected(raw_client):
+    no_uid = _jwt.encode(
+        {"sub": "user1@test.com", "exp": datetime.now(timezone.utc) + timedelta(minutes=5)},
+        _KEY,
+        algorithm=_ALG,
+    )
+    assert raw_client.get(f"{BASE}/?user_id=1", headers=_bearer(no_uid)).status_code == 401
+    bad_uid = _make_token(uid=0)
+    assert raw_client.get(f"{BASE}/?user_id=1", headers=_bearer(bad_uid)).status_code == 401
+    blank_sub = _make_token(uid=1, email="   ")
+    assert raw_client.get(f"{BASE}/?user_id=1", headers=_bearer(blank_sub)).status_code == 401
+
+
+def test_valid_token_scopes_routes_to_token_user(raw_client):
+    headers = _bearer(_make_token(uid=1))
+    created = raw_client.post(f"{BASE}/", headers=headers, json={"user_id": 1, "title": "Mine"})
+    assert created.status_code == 200
+    listing = raw_client.get(f"{BASE}/?user_id=1", headers=headers)
+    assert listing.status_code == 200
+    assert [n["title"] for n in listing.json()] == ["Mine"]
+    assert raw_client.get(f"{BASE}/?user_id=2", headers=headers).status_code == 403
+    assert raw_client.get(f"{BASE}/1/unread-count", headers=headers).json()["unread_count"] == 1
+    assert raw_client.put(f"{BASE}/{created.json()['id']}/read", headers=headers).status_code == 200
+
+
+def test_health_stays_public(raw_client):
+    assert raw_client.get("/health").status_code == 200
+    assert raw_client.get(f"{BASE}/health").status_code == 200
+
+
+def test_caller_cannot_create_notification_for_another_user(client):
+    r = client.post(f"{BASE}/", json={"user_id": 200, "title": "Spoofed"})
+    assert r.status_code == 403
+    assert r.json()["detail"] == "Cannot create notifications for another user"
+
+
+def test_any_caller_cannot_mark_another_users_notification_read(client, db_session):
+    victim = Notification(user_id=100, title="Victim", is_read=False)
+    db_session.add(victim)
+    db_session.commit()
+    db_session.refresh(victim)
+    hijack = client.put(f"{BASE}/{victim.id}/read")
+    assert hijack.status_code == 404
+    assert client.put(f"{BASE}/{victim.id}/unread").status_code == 404
+    db_session.expire_all()
+    assert db_session.query(Notification).filter(Notification.id == victim.id).first().is_read is False
+
+
+def test_caller_cannot_read_another_users_unread_count(client):
+    assert client.get(f"{BASE}/200/unread-count").status_code == 403
+
+
+# ---------------------------------------------------------------------------
+# Preferences
 # ---------------------------------------------------------------------------
 
 
-def test_all_routes_are_unauthenticated_known_limitation(client):
-    """No endpoint requires a token: anyone who can reach the service can use it."""
-    created = create_ok(client, user_id=42, title="Private")
-    assert client.get(f"{BASE}/?user_id=42").status_code == 200
-    assert client.put(f"{BASE}/{created['id']}/read").status_code == 200
-    assert client.get(f"{BASE}/42/unread-count").status_code == 200
-    assert client.post(f"{BASE}/", json={"user_id": 7, "title": "Spoofed"}).status_code == 200
-
-
-def test_garbage_authorization_header_is_ignored(client):
-    r = client.get(f"{BASE}/?user_id=1", headers={"Authorization": "Bearer not-a-real-token"})
+def test_preferences_defaults(client):
+    r = client.get(f"{BASE}/preferences")
     assert r.status_code == 200
+    assert r.json() == {"assigned": True, "comments": True, "status": False, "digest": True}
 
 
-def test_any_caller_can_mark_another_users_notification_read(client):
-    created = create_ok(client, user_id=100, title="Victim")
-    r = client.post(f"{BASE}/", json={"user_id": 200, "title": "Attacker"})
+def test_preferences_partial_update_and_persistence(client):
+    r = client.put(f"{BASE}/preferences", json={"status": True, "digest": False})
     assert r.status_code == 200
-    hijack = client.put(f"{BASE}/{created['id']}/read")
-    assert hijack.status_code == 200
-    assert hijack.json()["is_read"] is True
+    assert r.json() == {"assigned": True, "comments": True, "status": True, "digest": False}
+    assert client.get(f"{BASE}/preferences").json() == {
+        "assigned": True,
+        "comments": True,
+        "status": True,
+        "digest": False,
+    }
 
+
+def test_preferences_are_per_user(client, actor):
+    client.put(f"{BASE}/preferences", json={"assigned": False})
+    assert client.get(f"{BASE}/preferences").json()["assigned"] is False
+    actor["id"] = 2
+    assert client.get(f"{BASE}/preferences").json()["assigned"] is True
+
+
+def test_preferences_reject_invalid_types(client):
+    assert client.put(f"{BASE}/preferences", json={"assigned": "maybe"}).status_code == 422
 
 # ---------------------------------------------------------------------------
 # CORS (app-level middleware)
@@ -435,3 +560,4 @@ def test_database_rejects_notification_without_user(db_session):
     with pytest.raises(IntegrityError):
         db_session.commit()
     db_session.rollback()
+

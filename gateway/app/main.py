@@ -1,4 +1,4 @@
-"""ApexFlow API gateway.
+﻿"""ApexFlow API gateway.
 
 Single public entry point for the browser. Responsibilities:
 
@@ -14,6 +14,7 @@ payloads are bounded by ``CACHE_TTL_SECONDS`` and a maximum body size.
 
 import hashlib
 import os
+import time
 from contextlib import asynccontextmanager
 
 import httpx
@@ -36,17 +37,26 @@ _VERSION_TTL_SECONDS = 24 * 60 * 60
 _AUTH = {"url": os.getenv("AUTH_SERVICE_URL", "http://auth-service:8001").rstrip("/"), "prefix": "auth"}
 _TICKET = {"url": os.getenv("TICKET_SERVICE_URL", "http://ticket-service:8002").rstrip("/"), "prefix": "tickets"}
 _PROJECT = {"url": os.getenv("PROJECT_SERVICE_URL", "http://project-service:8003").rstrip("/"), "prefix": "projects"}
+_SPRINT = {"url": _PROJECT["url"], "prefix": "sprints"}
+_COMMENT = {"url": _TICKET["url"], "prefix": "comments"}
 _NOTIFICATION = {"url": os.getenv("NOTIFICATION_SERVICE_URL", "http://notification-service:8004").rstrip("/"), "prefix": "notifications"}
 
 SERVICES = {
     "auth": _AUTH,
     "ticket": _TICKET,
     "tickets": _TICKET,
+    "comments": _COMMENT,
     "project": _PROJECT,
     "projects": _PROJECT,
+    "sprints": _SPRINT,
     "notification": _NOTIFICATION,
     "notifications": _NOTIFICATION,
 }
+
+# Simple fixed-window rate limiting (Redis-backed with an in-process fallback).
+RATE_LIMIT_PER_MINUTE = int(os.getenv("RATE_LIMIT_PER_MINUTE", "600"))
+AUTH_RATE_LIMIT_PER_MINUTE = int(os.getenv("AUTH_RATE_LIMIT_PER_MINUTE", "60"))
+_MEMORY_RATE_WINDOWS: dict = {}
 
 # Request headers that must not be forwarded to upstream services.
 _SKIP_REQUEST_HEADERS = frozenset({
@@ -166,6 +176,40 @@ def _forwardable_headers(headers) -> dict:
     return {k: v for k, v in headers.items() if k.lower() not in _SKIP_REQUEST_HEADERS}
 
 
+async def _check_rate_limit(request: Request, service: str) -> None:
+    """Fixed one-minute window per client IP; returns None or raises 429."""
+    is_auth = service == "auth"
+    limit = AUTH_RATE_LIMIT_PER_MINUTE if is_auth else RATE_LIMIT_PER_MINUTE
+    if limit <= 0:
+        return
+    forwarded = request.headers.get("x-forwarded-for", "")
+    client_ip = forwarded.split(",")[0].strip() if forwarded else (request.client.host if request.client else "unknown")
+    bucket = "auth" if is_auth else "api"
+    window = int(time.time() // 60)
+    key = f"apexflow:ratelimit:{bucket}:{client_ip}:{window}"
+    redis = request.app.state.redis
+    count = None
+    if redis is not None:
+        try:
+            count = await redis.incr(key)
+            if count == 1:
+                await redis.expire(key, 60)
+        except Exception:
+            count = None
+    if count is None:
+        count = _MEMORY_RATE_WINDOWS.get(key, 0) + 1
+        _MEMORY_RATE_WINDOWS[key] = count
+        if len(_MEMORY_RATE_WINDOWS) > 10000:
+            _MEMORY_RATE_WINDOWS.clear()
+            _MEMORY_RATE_WINDOWS[key] = count
+    if count > limit:
+        raise HTTPException(
+            status_code=429,
+            detail="Too many requests",
+            headers={"Retry-After": "60"},
+        )
+
+
 @app.get("/health")
 async def health():
     # Time Complexity: O(1) | Space Complexity: O(1)
@@ -186,6 +230,8 @@ async def proxy(service: str, path: str, request: Request):
     config = SERVICES.get(service)
     if config is None:
         raise HTTPException(status_code=404, detail="Unknown service")
+
+    await _check_rate_limit(request, service)
 
     service_prefix = config["prefix"]
     # ``path`` is "" for requests ending in "/" (e.g. /tickets/), which keeps
@@ -257,3 +303,4 @@ async def proxy(service: str, path: str, request: Request):
         headers=response_headers,
         media_type=content_type or None,
     )
+

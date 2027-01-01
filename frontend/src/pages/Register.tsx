@@ -2,6 +2,7 @@ import React, { useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { AlertCircle, ArrowRight, Eye, EyeOff, Lock, Mail, User as UserIcon } from 'lucide-react'
 import { AuthLayout } from '@/components/AuthLayout'
+import { OAuthButtons } from '@/components/OAuthButtons'
 import { useAuth } from '@/context/AuthContext'
 import api from '@/lib/api'
 import { getApiError } from '@/lib/utils'
@@ -23,6 +24,10 @@ export function Register() {
       setError('Please fill in every field to create your account.')
       return
     }
+    if (password.length < 8) {
+      setError('Password must be at least 8 characters.')
+      return
+    }
     setLoading(true)
     try {
       // 1. Create the account (returns the public user record).
@@ -41,12 +46,13 @@ export function Register() {
         headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
       })
       const accessToken: string = tokenRes.data.access_token
+      const refreshToken: string | undefined = tokenRes.data.refresh_token
 
       // 3. Load the full profile with the fresh token.
       const meRes = await api.get('/auth/me', {
         headers: { Authorization: `Bearer ${accessToken}` },
       })
-      login(accessToken, meRes.data)
+      login(accessToken, meRes.data, refreshToken)
       navigate('/dashboard', { replace: true })
     } catch (err) {
       setError(getApiError(err, 'Registration failed'))
@@ -163,6 +169,13 @@ export function Register() {
           )}
         </button>
       </form>
+
+      <div className="my-5 flex items-center gap-3">
+        <span className="h-px flex-1 bg-af-border" />
+        <span className="text-[11px] font-semibold uppercase tracking-wider text-af-muted">or</span>
+        <span className="h-px flex-1 bg-af-border" />
+      </div>
+      <OAuthButtons disabled={loading} />
     </AuthLayout>
   )
 }

@@ -1,4 +1,4 @@
-"""JWT dependency tests for project-service (claims-only verification)."""
+﻿"""JWT dependency tests for project-service (strict claim validation)."""
 
 import base64
 import json
@@ -77,11 +77,27 @@ def test_uid_claim_becomes_owner_id(raw_client):
     assert r.json()["owner_id"] == 77
 
 
-def test_missing_uid_defaults_to_user_1(raw_client):
+def test_missing_uid_is_rejected(raw_client):
     token = _token(_valid_claims(uid=None))
     r = raw_client.post("/projects/", headers=_bearer(token), json={"name": "Default", "key": "DEF"})
-    assert r.status_code == 200
-    assert r.json()["owner_id"] == 1
+    assert r.status_code == 401
+    assert r.json()["detail"] == "Could not validate credentials"
+
+
+@pytest.mark.parametrize("uid", [0, -5, "1", False, 2.5])
+def test_invalid_uid_is_rejected(raw_client, uid):
+    token = _token({"sub": "jwt@example.com", "uid": uid, "exp": datetime.now(timezone.utc) + timedelta(minutes=5)})
+    assert raw_client.get("/projects/", headers=_bearer(token)).status_code == 401
+
+
+def test_empty_sub_is_rejected(raw_client):
+    token = _token({"sub": "  ", "uid": 1, "exp": datetime.now(timezone.utc) + timedelta(minutes=5)})
+    assert raw_client.get("/projects/", headers=_bearer(token)).status_code == 401
+
+
+def test_missing_exp_is_rejected(raw_client):
+    token = _token({"sub": "noexp@example.com", "uid": 1})
+    assert raw_client.get("/projects/", headers=_bearer(token)).status_code == 401
 
 
 def test_unknown_user_token_accepted_known_limitation(raw_client):
@@ -121,14 +137,16 @@ def test_health_does_not_require_auth(raw_client):
     assert r.json() == {"service": "project", "status": "ok"}
 
 
-def test_prefixed_health_path_requires_auth(raw_client):
-    assert raw_client.get("/projects/health").status_code == 401
+def test_prefixed_health_path_is_public(raw_client):
+    r = raw_client.get("/projects/health")
+    assert r.status_code == 200
+    assert r.json() == {"service": "project", "status": "ok"}
 
 
-def test_prefixed_health_path_is_shadowed_by_project_id_route(client):
-    # GET /projects/health is matched by GET /projects/{project_id}, so with a
-    # valid identity the path parameter validation fails (422) - the health
-    # handler behind the same path is unreachable.
+def test_prefixed_health_path_is_not_shadowed_by_project_id_route(client):
+    # The static health route is declared before GET /projects/{project_id}, so
+    # the dynamic route cannot capture "health" as a project id.
     r = client.get("/projects/health")
-    assert r.status_code == 422
-    assert r.json()["detail"][0]["loc"] == ["path", "project_id"]
+    assert r.status_code == 200
+    assert r.json() == {"service": "project", "status": "ok"}
+

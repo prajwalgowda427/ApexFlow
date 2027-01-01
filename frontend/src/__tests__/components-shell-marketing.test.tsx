@@ -1,6 +1,6 @@
 import React from 'react'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { fireEvent, render, screen, within } from '@testing-library/react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom'
 import { AuthProvider } from '@/context/AuthContext'
 import { Logo, LogoMark } from '@/components/Logo'
@@ -17,6 +17,21 @@ import { Pricing } from '@/components/Pricing'
 import { CTA } from '@/components/CTA'
 import { Footer } from '@/components/Footer'
 
+vi.mock('@/lib/api', () => ({
+  default: {
+    get: vi.fn(),
+    post: vi.fn(),
+    put: vi.fn(),
+    delete: vi.fn(),
+    interceptors: { request: { use: vi.fn() }, response: { use: vi.fn() } },
+  },
+}))
+
+import api from '@/lib/api'
+
+const mockedGet = vi.mocked(api.get)
+const mockedPut = vi.mocked(api.put)
+
 const USER = { id: 1, email: 'ada@example.com', name: 'Ada Lovelace', role: 'ADMIN' }
 
 function LocationProbe() {
@@ -26,6 +41,7 @@ function LocationProbe() {
 
 beforeEach(() => {
   localStorage.clear()
+  vi.resetAllMocks()
 })
 
 afterEach(() => {
@@ -428,6 +444,7 @@ describe('AppShell', () => {
     ['/tickets/42', 'Ticket details'],
     ['/projects', 'Projects'],
     ['/projects/42', 'Projects'],
+    ['/sprints', 'Sprints'],
     ['/settings', 'Settings'],
     ['/somewhere-else', 'ApexFlow'],
   ])('sets the top-bar title for %s to %s', (path, title) => {
@@ -444,6 +461,7 @@ describe('AppShell', () => {
       ['Kanban Board', '/board'],
       ['New Ticket', '/tickets/new'],
       ['Projects', '/projects'],
+      ['Sprints', '/sprints'],
       ['Settings', '/settings'],
     ]) {
       expect(within(nav).getByRole('link', { name: label })).toHaveAttribute('href', href)
@@ -491,5 +509,88 @@ describe('AppShell', () => {
     fireEvent.click(within(drawerNavs[1]).getByRole('link', { name: 'Settings' }))
     expect(screen.queryByRole('button', { name: 'Close navigation' })).not.toBeInTheDocument()
     expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Settings')
+  })
+
+  it('loads notifications for the signed-in user, shows the unread badge and opens the dropdown', async () => {
+    mockedGet.mockResolvedValue({
+      data: [
+        {
+          id: 1,
+          user_id: 1,
+          title: 'You were assigned a ticket',
+          message: 'Fix the checkout crash',
+          is_read: false,
+          created_at: '2026-12-28T10:00:00Z',
+        },
+        {
+          id: 2,
+          user_id: 1,
+          title: 'New comment',
+          message: null,
+          is_read: true,
+          created_at: '2026-12-27T10:00:00Z',
+        },
+      ],
+    })
+    renderShell('/dashboard')
+    expect(await screen.findByRole('button', { name: 'Notifications, 1 unread' })).toBeInTheDocument()
+    expect(mockedGet).toHaveBeenCalledWith('/notifications/', { params: { user_id: 1 } })
+
+    fireEvent.click(screen.getByRole('button', { name: 'Notifications, 1 unread' }))
+    const panel = screen.getByRole('dialog', { name: 'Notifications panel' })
+    expect(within(panel).getByText('You were assigned a ticket')).toBeInTheDocument()
+    expect(within(panel).getByText('Fix the checkout crash')).toBeInTheDocument()
+    expect(within(panel).getByText('New comment')).toBeInTheDocument()
+    expect(within(panel).getByRole('link', { name: 'Notification preferences' })).toHaveAttribute(
+      'href',
+      '/settings?tab=notifications',
+    )
+
+    mockedPut.mockResolvedValueOnce({ data: { id: 1, is_read: true } })
+    fireEvent.click(within(panel).getByText('You were assigned a ticket'))
+    await waitFor(() => expect(mockedPut).toHaveBeenCalledWith('/notifications/1/read'))
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: 'Notifications' })).toBeInTheDocument(),
+    )
+    expect(within(panel).queryByText('1')).not.toBeInTheDocument()
+  })
+
+  it('marks all unread notifications as read', async () => {
+    mockedGet.mockResolvedValue({
+      data: [
+        { id: 1, user_id: 1, title: 'First', is_read: false, created_at: '2026-12-28T10:00:00Z' },
+        { id: 2, user_id: 1, title: 'Second', is_read: false, created_at: '2026-12-28T11:00:00Z' },
+      ],
+    })
+    mockedPut.mockResolvedValue({ data: {} })
+    renderShell('/dashboard')
+    fireEvent.click(await screen.findByRole('button', { name: 'Notifications, 2 unread' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Mark all as read' }))
+    await waitFor(() => expect(mockedPut).toHaveBeenCalledTimes(2))
+    expect(mockedPut).toHaveBeenCalledWith('/notifications/1/read')
+    expect(mockedPut).toHaveBeenCalledWith('/notifications/2/read')
+    expect(await screen.findByRole('button', { name: 'Notifications' })).toBeInTheDocument()
+  })
+
+  it('shows notification errors and reverts a failed read receipt', async () => {
+    mockedGet.mockResolvedValue({
+      data: [
+        { id: 1, user_id: 1, title: 'First', is_read: false, created_at: '2026-12-28T10:00:00Z' },
+      ],
+    })
+    mockedPut.mockRejectedValueOnce(new Error('down'))
+    renderShell('/dashboard')
+    fireEvent.click(await screen.findByRole('button', { name: 'Notifications, 1 unread' }))
+    fireEvent.click(await screen.findByText('First'))
+    expect(await screen.findByRole('alert')).toHaveTextContent('Could not update the notification.')
+    expect(screen.getByRole('button', { name: 'Notifications, 1 unread' })).toBeInTheDocument()
+  })
+
+  it('shows the empty and error states for notifications', async () => {
+    mockedGet.mockRejectedValue(new Error('network down'))
+    renderShell('/dashboard')
+    fireEvent.click(screen.getByRole('button', { name: 'Notifications' }))
+    expect(await screen.findByText('You are all caught up.')).toBeInTheDocument()
+    expect(screen.getByRole('alert')).toHaveTextContent('Could not load notifications.')
   })
 })
