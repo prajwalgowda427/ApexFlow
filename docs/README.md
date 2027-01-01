@@ -46,7 +46,7 @@ The Word files have populated tables of contents and page fields (`Page X of Y`)
 
 ## Repository status
 
-Revision 1.0 of these files is committed in `docs/` on `main` (commit `b6f3ca7`); revision 1.1 (28 December 2026) was committed and pushed on `fulltest` as `f5c84c5`. Revision 1.2 (31 December 2026) updates all four documents - including the new customer-facing User Guide (AF-UG-001) - for the bug-fix and hardening release, the new test suites and E2E service, and the corrected and expanded limitations list; those updates, together with the associated code, test and deployment changes, are currently uncommitted work on the `fulltest` branch and should be merged together when requested.
+Revision 1.0 of these files is committed in `docs/` on `main` (commit `b6f3ca7`); revision 1.1 (28 December 2026) was committed and pushed on `fulltest` as `f5c84c5`. Revision 1.2 (31 December 2026) updates all four documents - including the new customer-facing User Guide (AF-UG-001) - for the bug-fix and hardening release, the new test suites and E2E service, and the corrected and expanded limitations list; it was committed on `fulltest` as `b3251f6`, fast-forward merged into `main` and pushed to `origin/main`.
 
 ## Maintenance rule
 

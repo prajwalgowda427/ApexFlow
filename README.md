@@ -339,8 +339,8 @@ files with matching PDF copies (document version 1.2, dated 31 December 2026):
 | Test & Deployment Guide (AF-TDG-001) | [ApexFlow_Test_and_Deployment_Guide.docx](docs/ApexFlow_Test_and_Deployment_Guide.docx) | [PDF](docs/pdf/ApexFlow_Test_and_Deployment_Guide.pdf) | 46 |
 | User Guide / Customer Handbook (AF-UG-001) | [ApexFlow_User_Guide.docx](docs/ApexFlow_User_Guide.docx) | [PDF](docs/pdf/ApexFlow_User_Guide.pdf) | 39 |
 
-The documents describe release 1.2 (31 December 2026) on branch `fulltest`,
-building on the v1.0 baseline at commit `be5e2d6`. Revision 1.2 records the
+The documents describe release 1.2 (31 December 2026) on `main` at commit
+`b3251f6`, building on the v1.0 baseline at commit `be5e2d6`. Revision 1.2 records the
 24 December 2026 baseline evidence, the 28 December 2026 extended verification
 (1,303 pytest tests, 207 Vitest tests in 10 files, 81-check live integration run,
 production nginx smoke test) and the 31 December 2026 release verification
